@@ -1,12 +1,12 @@
 # Licensing — cirnet-cli
 
-CIRNETLAB's [organization licensing policy](https://github.com/cirnetlab/.github/blob/main/LICENSING.md) establishes a proprietary-first direction for future materials whose rights have been verified.
+The [CIRNETLAB organization licensing policy](https://github.com/cirnetlab/.github/blob/main/LICENSING.md) applies to eligible material in this repository.
 
-**Status: licensing transition pending ownership and compliance review.** This document does not change any existing license grant. Preserve existing license texts, copyright notices, historical grants and third-party terms. Multiple license texts alone do not establish dual licensing. No new proprietary restrictions apply to existing open-source grants.
+**Status: licensing transition pending ownership and compliance review.** Preserve existing license texts, copyright notices, historical grants and third-party terms.
 
 ## Repository-specific review
 
-The root LICENSE was restored from the original identical historical GPLv3 blob to satisfy Cargo metadata and README links. Review Rust dependencies and bundled tools.
+Earlier licensing documentation recorded that the root LICENSE was restored from the historical GPLv3 blob for Cargo metadata and README links. The current root LICENSE uses the organization proprietary text. Review Cargo metadata and distribution obligations. Review Rust dependencies and bundled tools.
 
 ## Approval before relicensing
 
