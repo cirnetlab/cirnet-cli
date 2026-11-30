@@ -1,13 +1,58 @@
-CIRNETLAB Proprietary Source and Materials License 1.0
-LicenseRef-CIRNETLAB-Proprietary-1.0
-Effective for newly designated eligible first-party material from 2026-11-25.
-Copyright: the lawful copyright holder(s) of CIRNETLAB-owned materials. All rights reserved within the scope below.
+# CIRNETLAB Proprietary License
 
-1. Scope. This notice governs only rights actually owned or lawfully licensable by the CIRNETLAB rightsholder(s) in original materials expressly designated proprietary. New original first-party materials are proprietary by default unless an applicable file-level, component-level, prior or separately approved license provides otherwise. Existing valid grants, earlier versions, third-party materials, and mandatory legal exceptions remain unaffected. See LICENSING.md for repository scope. A license text retained for legacy or third-party material is not a grant of that license over new proprietary materials.
-2. Reservation. Except as separately authorized in writing, permitted by an applicable license, GitHub terms for content on GitHub, or required by law, no permission is granted to access restricted materials, use, copy, modify, create derivative works, distribute, publish, disclose, sublicense, sell or commercially exploit covered proprietary material. Access alone is not permission.
-3. Authorized use. Personnel, collaborators and customers may use covered material only within applicable written permissions or agreements. This notice does not replace an NDA, contributor agreement, employment agreement or end-user agreement.
-4. Confidentiality. Respect agreed confidentiality obligations and access controls. Previously public information is not retroactively confidential.
-5. Third-party and historical rights. Preserve all applicable licenses, copyright and attribution notices, source availability, patent and other obligations. Component-specific terms govern those materials. No additional restriction is imposed on rights validly granted under open-source licenses. Do not distribute or deploy a combination whose licensing obligations cannot be met.
-6. Marks. No trademark, logo or endorsement permission is implied except where otherwise lawfully authorized. No registered trademark status is asserted.
-7. Warranty. To the extent permitted by law, materials are provided as is without implied warranties. Mandatory rights, liabilities, express agreements and physical safety obligations are unaffected.
-8. Administration. Requests for permission must be directed to the lawful rightsholder or authorized representative through the CIRNETLAB maintainers. Record the applicable revision, scope and exceptions for future licensing changes.
+Version 1.0 — November 25, 2026
+
+SPDX-License-Identifier: LicenseRef-CIRNETLAB-Proprietary-1.0
+
+Copyright © CIRNETLAB respective copyright holders.\
+All rights reserved.
+
+## 1. Scope and Ownership
+
+This License applies exclusively to materials expressly designated as proprietary by their lawful rightsholders within the CIRNETLAB ecosystem, including software, source code, hardware designs, firmware, documentation, and associated technical materials (collectively, the "Materials").
+
+All applicable intellectual property rights in the Materials remain with their respective lawful rightsholders. Newly created first-party materials are proprietary by default, subject to existing licenses, approved exceptions, and applicable law.
+
+The repository-specific licensing scope is defined in `LICENSING.md`.
+
+## 2. Reservation of Rights
+
+Except as expressly authorized in writing, permitted under an applicable license, permitted by the governing platform terms, or required by law, no rights are granted to access restricted Materials, use, reproduce, modify, create derivative works, distribute, publish, disclose, sublicense, sell, or otherwise commercially exploit the Materials.
+
+Access to or possession of the Materials does not, by itself, constitute a grant of rights.
+
+## 3. Authorized Use
+
+Authorized personnel, collaborators, customers, and other licensees may use the Materials solely within the scope of their applicable written authorization or agreement.
+
+This License does not replace any applicable confidentiality, employment, contributor, educational, or commercial licensing agreement.
+
+## 4. Confidentiality
+
+Non-public Materials shall be handled in accordance with applicable confidentiality obligations and access restrictions.
+
+Information lawfully made public is not rendered confidential solely by its designation under this License.
+
+## 5. Third-Party and Pre-existing Rights
+
+Third-party components and previously licensed materials remain subject to their respective license terms.
+
+Nothing in this License revokes, supersedes, or restricts rights validly granted under prior licenses, including open-source licenses. All applicable copyright notices, attribution requirements, source disclosure obligations, and other licensing conditions must be preserved.
+
+The Materials must not be distributed or deployed in a manner that violates applicable third-party licensing obligations.
+
+## 6. Trademarks and Branding
+
+No permission to use CIRNETLAB names, logos, trademarks, or other brand identifiers, or to imply affiliation or endorsement, is granted under this License except as separately authorized or permitted by applicable law.
+
+## 7. Disclaimer of Warranty
+
+TO THE EXTENT PERMITTED BY APPLICABLE LAW, THE MATERIALS ARE PROVIDED "AS IS", WITHOUT IMPLIED WARRANTIES.
+
+Nothing in this License excludes or limits mandatory legal rights, liabilities, express contractual obligations, or applicable physical safety requirements.
+
+## 8. Licensing Inquiries
+
+Requests for permission, commercial licensing, or other authorized use must be directed to the respective lawful rightsholders or their authorized representatives through the CIRNETLAB maintainers.
+
+Any subsequent licensing change must identify its applicable scope, effective revision, date, and exceptions.
