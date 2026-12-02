@@ -43,7 +43,7 @@
 
 ```powershell
 # Build CNL command
-cargo build --release
+cargo build --release --locked
 # Run CNL command
 cargo run --release
 ```
