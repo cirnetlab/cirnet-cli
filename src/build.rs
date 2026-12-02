@@ -18,6 +18,11 @@ use crate::{
     workspace::{Repo, Workspace, canonical},
 };
 
+#[cfg(windows)]
+mod web_dependencies;
+#[cfg(windows)]
+pub(crate) use web_dependencies::{lock_web, prepare_web};
+
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Candidate {
@@ -386,19 +391,35 @@ pub fn build(workspace: &Workspace, state: &State, args: &ArgMatches) -> Result<
                 simulator(&dir, &output)?;
             }
             Repo::Interface => {
-                let build = chosen.as_ref().unwrap();
-                prepare_web(&dir, build, args.get_flag("offline"))?;
-                let mut npm = Command::new("npm.cmd");
-                npm.args(["run", "build"]).current_dir(&dir);
-                if centralized {
-                    npm.env(
-                        "CIRNET_ARTIFACT_PATHS_MODULE",
-                        storage_allocator(workspace)?,
-                    )
-                    .env("CIRNET_ARTIFACTS_SESSION", &output)
-                    .env("NETCIRCUIT_ARTIFACTS_SESSION", &output);
+                #[cfg(not(windows))]
+                bail!("The Interface component build requires Windows npm.cmd");
+                #[cfg(windows)]
+                {
+                    let build = chosen.as_ref().unwrap();
+                    crate::runtime::verify_legacy_web_inactive(state)?;
+                    let logs = output_dir(&output, "interface-build")?;
+                    let session = logs
+                        .file_name()
+                        .and_then(std::ffi::OsStr::to_str)
+                        .context("Invalid build session")?;
+                    let job = crate::process::ProcessJob::named(session)?;
+                    let owner = crate::runtime::Process::identify(std::process::id())?;
+                    let _web = lock_web(&dir, &owner, session)?;
+                    prepare_web(&dir, build, args.get_flag("offline"), &job, &logs, &|| {
+                        false
+                    })?;
+                    let mut npm = Command::new("npm.cmd");
+                    npm.args(["run", "build"]).current_dir(&dir);
+                    if centralized {
+                        npm.env(
+                            "CIRNET_ARTIFACT_PATHS_MODULE",
+                            storage_allocator(workspace)?,
+                        )
+                        .env("CIRNET_ARTIFACTS_SESSION", &output)
+                        .env("NETCIRCUIT_ARTIFACTS_SESSION", &output);
+                    }
+                    web_dependencies::run_build(&job, &npm, &logs.join("build.log"))?;
                 }
-                run(&mut npm)?;
             }
             Repo::Embedded => rtl(workspace, &dir, chosen.as_ref().unwrap(), args, &output)?,
             _ => cargo(workspace, &dir, &output, "build", args.get_flag("offline"))?,
@@ -406,25 +427,6 @@ pub fn build(workspace: &Workspace, state: &State, args: &ArgMatches) -> Result<
         outputs.push(output);
     }
     Ok(json!({"state":"built","buildOrder":names,"output":outputs.last(),"outputs":outputs}))
-}
-
-pub fn prepare_web(web: &Path, candidate: &Candidate, offline: bool) -> Result<()> {
-    let inputs = candidate.session().join("interface-input.json");
-    let selected = trusted_web_inputs(candidate, &inputs)?;
-    preserve_old_web_inputs(web, &selected)?;
-    let mut bootstrap = Command::new("node");
-    in_build_directory(&mut bootstrap, web)
-        .arg(web.join("scripts/bootstrap-contracts.mjs"))
-        .arg("--manifest")
-        .arg(&inputs);
-    capture(with_candidate_artifacts(&mut bootstrap, candidate)?)?;
-    let mut npm = Command::new("npm.cmd");
-    npm.args(["ci", "--ignore-scripts", "--no-audit", "--no-fund"])
-        .current_dir(web);
-    if offline {
-        npm.env("npm_config_offline", "true");
-    }
-    run(&mut npm)
 }
 
 fn with_candidate_artifacts<'a>(
@@ -445,8 +447,10 @@ fn with_candidate_artifacts<'a>(
     Ok(command)
 }
 
+#[cfg(windows)]
 const WEB_ROLES: [&str; 4] = ["npm", "dev_npm", "native_crate", "remote_openapi"];
 
+#[cfg(windows)]
 fn trusted_web_inputs(candidate: &Candidate, inputs: &Path) -> Result<Value> {
     let selected: Value = serde_json::from_slice(&fs::read(inputs)?)?;
     let manifest: Value =
@@ -484,21 +488,16 @@ fn trusted_web_inputs(candidate: &Candidate, inputs: &Path) -> Result<Value> {
     Ok(selected)
 }
 
-fn preserve_old_web_inputs(web: &Path, selected: &Value) -> Result<()> {
+#[cfg(windows)]
+fn checked_web_inputs(web: &Path) -> Result<Option<Value>> {
     let cache = web.join(".artifacts");
-    if !cache.exists() {
-        return Ok(());
+    if !cache.try_exists()? {
+        return Ok(None);
     }
     let marker = cache.join("selection.json");
     let current: Value = serde_json::from_slice(
         &fs::read(&marker).context(message(localization::INTERFACE_SELECTION_MISSING))?,
     )?;
-    if WEB_ROLES
-        .iter()
-        .all(|role| current[role]["sha256"] == selected[role]["sha256"])
-    {
-        return Ok(());
-    }
     let mut git = Command::new("git");
     isolate_git(&mut git);
     let ignored =
@@ -542,18 +541,7 @@ fn preserve_old_web_inputs(web: &Path, selected: &Value) -> Result<()> {
             cache.display()
         );
     }
-    let runtime = web.join(".runtime");
-    if runtime.exists() && canonical(&runtime)? != runtime {
-        bail!("{}", message(localization::INTERFACE_RUNTIME_DIRECTORY));
-    }
-    let backup = output_dir(&runtime, "cnl-previous-inputs")?.join(".artifacts");
-    fs::rename(&cache, &backup)?;
-    eprintln!(
-        "{} {}",
-        message(localization::INTERFACE_INPUTS_PRESERVED),
-        backup.display()
-    );
-    Ok(())
+    Ok(Some(current))
 }
 
 pub fn verify(workspace: &Workspace, state: &State, args: &ArgMatches) -> Result<Value> {

@@ -1,10 +1,14 @@
+#[cfg(windows)]
+mod managed;
 mod ownership;
+#[cfg(windows)]
+pub(crate) use managed::private_command;
 
 use std::{
     fs::{self, File},
     net::{Ipv4Addr, TcpListener},
     path::{Path, PathBuf},
-    process::{Child, Command, Stdio},
+    process::Command,
     thread,
     time::{Duration, Instant},
 };
@@ -17,11 +21,11 @@ use serde_json::{Value, json};
 use crate::{
     build::{self, Candidate, sha},
     environment::{Profile, State, write_json},
-    localization::{self, MISSING_INVENTORY, START_FAILED, message},
-    process::{capture, hidden, isolate_stdio, powershell, run, sanitize_console_output},
+    localization::{self, MISSING_INVENTORY, message},
+    process::{capture, powershell, run, sanitize_console_output},
     workspace::{Repo, Workspace},
 };
-use ownership::Process;
+pub(crate) use ownership::Process;
 
 #[derive(Debug, Serialize, Deserialize)]
 struct Instance {
@@ -39,6 +43,17 @@ struct Instance {
     target: Target,
     native_stopped: bool,
     native_run_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    managed: Option<Managed>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+struct Managed {
+    owner: Process,
+    workspace: PathBuf,
+    session: String,
+    #[serde(default)]
+    browser_opened: bool,
 }
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
@@ -132,159 +147,13 @@ pub(crate) fn start(workspace: &Workspace, state: &State, args: &ArgMatches) -> 
     if !cfg!(all(windows, target_arch = "x86_64")) {
         bail!("{}", message(localization::RUNTIME_PLATFORM));
     }
-    let _lock = state.lock()?;
-    if let Some(prior) = read_instance(state)? {
-        if prior.supervisor.active()? || browser_active(&prior)? {
-            bail!("{}", message(localization::RUNTIME_ALREADY_OWNED));
-        }
-        reconcile_exited(state, &prior, ownership::windows_boot_time)?;
+    #[cfg(windows)]
+    return managed::start(workspace, state, args, target, dev, open_browser);
+    #[cfg(not(windows))]
+    {
+        let _ = workspace;
+        unreachable!("runtime platform was checked")
     }
-    let mut ports = vec![profile.port, profile.hardware_port];
-    if dev {
-        ports.push(profile.dev_port);
-    }
-    verify_ports(&ports)?;
-    let candidate = build::candidate(workspace, state, args.get_one("receipt"))?;
-    let data = state.dir.join("data");
-    if !data.join("cirnet.db").is_file() && !args.get_flag("initialize-db") {
-        bail!(
-            "{} {}. {}",
-            message(localization::SQLITE_MISSING),
-            data.display(),
-            message(localization::SQLITE_INITIALIZE)
-        );
-    }
-    let web = if dev {
-        let path = workspace.require(Repo::Interface)?;
-        build::prepare_web(&path, &candidate, false)?;
-        Some(path)
-    } else {
-        None
-    };
-    let log_dir = build::output_dir(&state.dir.join("logs"), "runtime")?;
-    fs::write(
-        log_dir.join("probe.mjs"),
-        include_str!("../scripts/probe.mjs"),
-    )?;
-    let (fingerprint, launcher_hash, remote_hash) = runtime_identity(&candidate)?;
-    let receipt = candidate.receipt.clone();
-    let mut native = launcher(
-        &candidate.directory,
-        &candidate.manifest_sha256,
-        &data,
-        profile,
-        "Start",
-    );
-    if dev {
-        native.args(["-DevPort", &profile.dev_port.to_string()]);
-    }
-    if args.get_flag("initialize-db") {
-        native.arg("-InitializeDatabase");
-    }
-    let mut supervisor = background(&mut native, &log_dir.join("native.log"))?;
-    let mut instance = Instance {
-        profile: profile.clone(),
-        bundle: candidate.directory,
-        digest: candidate.manifest_sha256,
-        launcher_hash,
-        remote_hash,
-        fingerprint,
-        log_dir,
-        supervisor: Process::identify(&supervisor)?,
-        browser_server: None,
-        dev,
-        target,
-        native_stopped: false,
-        native_run_id: None,
-    };
-    let record = record_path(state);
-    write_json(&record, &instance)?;
-    let startup = (|| -> Result<Value> {
-        wait_for(
-            &mut supervisor,
-            &instance.log_dir.join("native.log"),
-            &format!("CIRNET_NATIVE_READY=http://127.0.0.1:{}", profile.port),
-        )?;
-        instance.native_run_id = Some(native_run_id(state)?);
-        write_json(&record, &instance)?;
-        let backend = probe(&instance, false)?;
-        if backend["healthy"] != true {
-            bail!(
-                "{} · {backend}",
-                message(localization::NATIVE_READINESS_FAILED)
-            );
-        }
-        if let Some(web) = web {
-            let script = instance.log_dir.join("vite.mjs");
-            fs::write(&script, include_str!("../scripts/vite.mjs"))?;
-            let stop = instance.log_dir.join("vite.stop");
-            let mut command = Command::new("node");
-            command
-                .arg(script)
-                .arg(&web)
-                .arg(profile.dev_port.to_string())
-                .arg(stop)
-                .current_dir(web)
-                .env(
-                    "CIRNET_DEV_API_TARGET",
-                    format!("http://127.0.0.1:{}", profile.port),
-                );
-            let log = instance.log_dir.join("vite.log");
-            let mut child = background(&mut command, &log)?;
-            instance.browser_server = Some(Process::identify(&child)?);
-            write_json(&record, &instance)?;
-            wait_for(
-                &mut child,
-                &log,
-                &format!("CIRNET_VITE_READY=http://127.0.0.1:{}", profile.dev_port),
-            )?;
-            if probe(&instance, true)?["healthy"] != true {
-                bail!("{}", message(localization::VITE_READINESS_FAILED));
-            }
-        }
-        Ok(backend)
-    })();
-    let backend = match startup {
-        Ok(status) => status,
-        Err(error) => {
-            if instance.native_run_id.is_some() {
-                let _ = shutdown(state, &mut instance);
-            } else if supervisor.try_wait()?.is_some()
-                && !data.join("supervisor.json").try_exists()?
-            {
-                fs::remove_file(&record)?;
-            }
-            return Err(error).with_context(|| {
-                format!(
-                    "{} {}",
-                    message(localization::RUNTIME_START_FAILED),
-                    instance.log_dir.display()
-                )
-            });
-        }
-    };
-    let url = url(&instance);
-    if open_browser {
-        let mut command = Command::new("rundll32.exe");
-        hidden(
-            command
-                .arg("url.dll,FileProtocolHandler")
-                .arg(&url)
-                .stdin(Stdio::null())
-                .stdout(Stdio::null())
-                .stderr(Stdio::null()),
-        );
-        if let Err(error) = command.spawn() {
-            eprintln!(
-                "{} {url} ({error}).",
-                message(localization::BROWSER_OPEN_GUIDANCE)
-            );
-        }
-    }
-    Ok(
-        json!({"state":"ready","mode":mode,"target":target,"url":url,"native":backend,"ports":profile,"logDirectory":instance.log_dir,
-            "receipt":receipt,"manifestSha256":instance.digest}),
-    )
 }
 
 pub fn status(state: &State) -> Result<Value> {
@@ -323,7 +192,12 @@ pub fn status(state: &State) -> Result<Value> {
     )
 }
 
-pub(crate) fn stop(state: &State, target: Option<Target>, dry: bool) -> Result<Value> {
+pub(crate) fn stop(
+    workspace: &Workspace,
+    state: &State,
+    target: Option<Target>,
+    dry: bool,
+) -> Result<Value> {
     if dry {
         let instance = read_instance(state)?;
         if let Some(instance) = &instance {
@@ -341,6 +215,18 @@ pub(crate) fn stop(state: &State, target: Option<Target>, dry: bool) -> Result<V
         return Ok(json!({"state":"stopped"}));
     };
     instance.target.verify(target)?;
+    #[cfg(windows)]
+    if let Some(owner) = &instance.managed {
+        if owner.workspace != workspace.root {
+            bail!(
+                "This profile belongs to another workspace. Use the original workspace to stop it."
+            );
+        }
+        managed::stop(state, &instance, false)?;
+        return Ok(json!({"state":"stopped","logDirectory":instance.log_dir}));
+    }
+    #[cfg(not(windows))]
+    let _ = workspace;
     shutdown(state, &mut instance)?;
     Ok(json!({"state":"stopped","logDirectory":instance.log_dir}))
 }
@@ -352,6 +238,18 @@ fn browser_active(instance: &Instance) -> Result<bool> {
         .map(Process::active)
         .transpose()?
         .unwrap_or(false))
+}
+
+#[cfg(windows)]
+pub(crate) fn verify_legacy_web_inactive(state: &State) -> Result<()> {
+    if let Some(instance) = read_instance(state)?
+        && instance.managed.is_none()
+        && instance.dev
+        && (instance.supervisor.active()? || browser_active(&instance)?)
+    {
+        bail!("{}", message(localization::RUNTIME_ALREADY_OWNED));
+    }
+    Ok(())
 }
 
 fn stop_browser(instance: &Instance) -> Result<()> {
@@ -415,10 +313,27 @@ fn reconcile_exited(
 ) -> Result<()> {
     (|| {
         let data = state.dir.join("data");
+        #[cfg(windows)]
+        let managed_released = managed::released(state, instance)?;
+        #[cfg(not(windows))]
+        let managed_released = false;
+        if managed_released {
+            wait_for_exit(&instance.supervisor, Duration::from_secs(5))?;
+            if let Some(vite) = &instance.browser_server {
+                wait_for_exit(vite, Duration::from_secs(5))?;
+            }
+        }
         // Hold the launcher's exclusive lock through reconciliation. A native
         // launcher invoked outside the CLI uses this lock for the same data directory.
-        let _native_lock = ownership::open_native_run_lock(&data.join("run.lock"))
-            .context(message(localization::RUNTIME_NATIVE_LOCK))?;
+        let native_lock = data.join("run.lock");
+        let _native_lock = if !managed_released || native_lock.try_exists()? {
+            Some(
+                ownership::open_native_run_lock(&native_lock)
+                    .context(message(localization::RUNTIME_NATIVE_LOCK))?,
+            )
+        } else {
+            None
+        };
         if instance.supervisor.active()? || browser_active(instance)? {
             bail!("{}", message(localization::RUNTIME_ALREADY_OWNED));
         }
@@ -428,7 +343,8 @@ fn reconcile_exited(
             .as_deref()
             .map(valid_run_id)
             .transpose()?;
-        if let Some(id) = run_id
+        if !managed_released
+            && let Some(id) = run_id
             && data.join(format!("stop-{id}")).try_exists()?
         {
             bail!("{}", message(localization::RUNTIME_STOP_PENDING));
@@ -436,6 +352,14 @@ fn reconcile_exited(
         if instance.native_stopped {
             if control {
                 bail!("{}", message(localization::RUNTIME_RUN_MISMATCH));
+            }
+        } else if managed_released && run_id.is_none() {
+            // A launcher can publish its control file just before reporting
+            // readiness. The job, data lock and ports establish quiescence.
+            // Retain the control file for the launcher's next Start.
+            if control {
+                native_run_id(state)?;
+                verify_launcher(instance)?;
             }
         } else {
             let id = run_id.context(message(localization::LAUNCHER_ID_MISSING))?;
@@ -451,18 +375,16 @@ fn reconcile_exited(
                     }
                     // CLI Start uses the verified, simulation-only native launcher.
                     // A later full Windows boot proves that its old process tree is gone.
-                    if sha(&instance.bundle.join("cirnet-native.ps1"))? != instance.launcher_hash
-                        || sha(&instance.bundle.join("native-manifest.json"))? != instance.digest
+                    verify_launcher(instance)?;
+                    if !managed_released
+                        && !boot_time().is_some_and(|boot| {
+                            instance.supervisor.created_before(boot)
+                                && instance
+                                    .browser_server
+                                    .as_ref()
+                                    .is_none_or(|p| p.created_before(boot))
+                        })
                     {
-                        bail!("{}", message(localization::STOP_LAUNCHER_CHANGED));
-                    }
-                    if !boot_time().is_some_and(|boot| {
-                        instance.supervisor.created_before(boot)
-                            && instance
-                                .browser_server
-                                .as_ref()
-                                .is_none_or(|p| p.created_before(boot))
-                    }) {
                         bail!("{}", message(localization::RUNTIME_REBOOT_UNCONFIRMED));
                     }
                 }
@@ -470,11 +392,7 @@ fn reconcile_exited(
             }
         }
         instance.profile.validate()?;
-        let mut ports = vec![instance.profile.port, instance.profile.hardware_port];
-        if instance.dev {
-            ports.push(instance.profile.dev_port);
-        }
-        verify_ports(&ports)?;
+        verify_ports(&runtime_ports(&instance.profile, instance.dev))?;
         // The launcher owns its control file and will replace it on the next Start.
         Ok(fs::remove_file(record_path(state))?)
     })()
@@ -486,6 +404,23 @@ fn reconcile_exited(
             message(localization::RUNTIME_EXITED_GUIDANCE)
         )
     })
+}
+
+fn runtime_ports(profile: &Profile, dev: bool) -> Vec<u16> {
+    let mut ports = vec![profile.port, profile.hardware_port];
+    if dev {
+        ports.push(profile.dev_port);
+    }
+    ports
+}
+
+fn verify_launcher(instance: &Instance) -> Result<()> {
+    if sha(&instance.bundle.join("cirnet-native.ps1"))? != instance.launcher_hash
+        || sha(&instance.bundle.join("native-manifest.json"))? != instance.digest
+    {
+        bail!("{}", message(localization::STOP_LAUNCHER_CHANGED));
+    }
+    Ok(())
 }
 
 fn native_run_id(state: &State) -> Result<String> {
@@ -514,13 +449,21 @@ fn url(instance: &Instance) -> String {
 }
 
 fn probe(instance: &Instance, dev: bool) -> Result<Value> {
+    probe_with(instance, dev, capture)
+}
+
+fn probe_with(
+    instance: &Instance,
+    dev: bool,
+    mut read: impl FnMut(&mut Command) -> Result<String>,
+) -> Result<Value> {
     // The probe runs only after a confirmed process identity and never emits session credentials.
     let port = if dev {
         instance.profile.dev_port
     } else {
         instance.profile.port
     };
-    let check = capture(
+    let check = read(
         Command::new("node")
             .arg(instance.log_dir.join("probe.mjs"))
             .arg(port.to_string())
@@ -541,7 +484,7 @@ fn probe(instance: &Instance, dev: bool) -> Result<Value> {
                 command.env_remove(name);
             }
         }
-        let hardware = capture(command.arg("--check-hardware").env(
+        let hardware = read(command.arg("--check-hardware").env(
             "CIRNET_HARDWARE_GRPC_TARGET",
             format!("127.0.0.1:{}", instance.profile.hardware_port),
         ));
@@ -607,47 +550,6 @@ fn launcher(bundle: &Path, digest: &str, data: &Path, profile: &Profile, action:
             &profile.hardware_port.to_string(),
         ]);
     command
-}
-
-fn background(command: &mut Command, log: &Path) -> Result<Child> {
-    isolate_stdio()?;
-    let output = File::options().create_new(true).write(true).open(log)?;
-    hidden(
-        command
-            .stdin(Stdio::null())
-            .stdout(output.try_clone()?)
-            .stderr(output),
-    );
-    command.spawn().with_context(|| {
-        format!(
-            "{} {}",
-            message(START_FAILED),
-            command.get_program().to_string_lossy()
-        )
-    })
-}
-
-fn wait_for(child: &mut Child, log: &Path, marker: &str) -> Result<()> {
-    let deadline = Instant::now() + Duration::from_secs(90);
-    while Instant::now() < deadline {
-        if let Some(status) = child.try_wait()? {
-            bail!(
-                "{} {status} · {} {}",
-                message(localization::SERVICE_EXITED),
-                message(localization::READINESS_BEFORE),
-                log.display()
-            );
-        }
-        if fs::read_to_string(log)
-            .unwrap_or_default()
-            .lines()
-            .any(|line| line.trim() == marker)
-        {
-            return Ok(());
-        }
-        thread::sleep(Duration::from_millis(150));
-    }
-    bail!("{} {}", message(localization::READY_TIMEOUT), log.display())
 }
 
 fn wait_for_exit(process: &Process, timeout: Duration) -> Result<()> {

@@ -1,6 +1,6 @@
 use crate::localization::{self, message};
 
-use std::{fs::File, path::Path, process::Child};
+use std::{fs::File, path::Path};
 
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
@@ -12,8 +12,8 @@ pub struct Process {
 }
 
 impl Process {
-    pub fn identify(child: &Child) -> Result<Self> {
-        let pid = child.id();
+    #[cfg(windows)]
+    pub fn identify(pid: u32) -> Result<Self> {
         let created =
             creation_time(pid)?.context(message(localization::PROCESS_GONE_BEFORE_IDENTITY))?;
         Ok(Self { pid, created })
@@ -83,16 +83,26 @@ if ([Math]::Abs($boot - $started) -lt [TimeSpan]::TicksPerSecond) {
 
 #[cfg(windows)]
 fn creation_time(pid: u32) -> Result<Option<u64>> {
-    use std::{io, mem::zeroed};
+    use std::{
+        io,
+        os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle},
+    };
     use windows_sys::Win32::{
-        Foundation::{CloseHandle, ERROR_INVALID_PARAMETER, FILETIME, STILL_ACTIVE},
+        Foundation::{ERROR_INVALID_PARAMETER, FILETIME, WAIT_OBJECT_0, WAIT_TIMEOUT},
         System::Threading::{
-            GetExitCodeProcess, GetProcessTimes, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
+            GetProcessTimes, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE,
+            WaitForSingleObject,
         },
     };
 
     // The handle pins the process identity while both liveness and creation time are queried.
-    let handle = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) };
+    let handle = unsafe {
+        OpenProcess(
+            PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_SYNCHRONIZE,
+            0,
+            pid,
+        )
+    };
     if handle.is_null() {
         let error = io::Error::last_os_error();
         if error.raw_os_error() == Some(ERROR_INVALID_PARAMETER as i32) {
@@ -101,31 +111,28 @@ fn creation_time(pid: u32) -> Result<Option<u64>> {
         return Err(error)
             .with_context(|| format!("{} {pid}", message(localization::PROCESS_INSPECT_FAILED)));
     }
-    let result = (|| {
-        let mut exit = 0;
-        if unsafe { GetExitCodeProcess(handle, &mut exit) } == 0 {
-            return Err(io::Error::last_os_error());
-        }
-        if exit != STILL_ACTIVE as u32 {
-            return Ok(None);
-        }
-        let (mut creation, mut ended, mut kernel, mut user): (
-            FILETIME,
-            FILETIME,
-            FILETIME,
-            FILETIME,
-        ) = unsafe { zeroed() };
-        if unsafe { GetProcessTimes(handle, &mut creation, &mut ended, &mut kernel, &mut user) }
-            == 0
-        {
-            return Err(io::Error::last_os_error());
-        }
-        Ok(Some(
-            u64::from(creation.dwHighDateTime) << 32 | u64::from(creation.dwLowDateTime),
-        ))
-    })();
-    unsafe { CloseHandle(handle) };
-    Ok(result?)
+    let handle = unsafe { OwnedHandle::from_raw_handle(handle) };
+    match unsafe { WaitForSingleObject(handle.as_raw_handle(), 0) } {
+        WAIT_OBJECT_0 => return Ok(None),
+        WAIT_TIMEOUT => {}
+        _ => return Err(io::Error::last_os_error().into()),
+    }
+    let [mut creation, mut ended, mut kernel, mut user] = [FILETIME::default(); 4];
+    if unsafe {
+        GetProcessTimes(
+            handle.as_raw_handle(),
+            &mut creation,
+            &mut ended,
+            &mut kernel,
+            &mut user,
+        )
+    } == 0
+    {
+        return Err(io::Error::last_os_error().into());
+    }
+    Ok(Some(
+        u64::from(creation.dwHighDateTime) << 32 | u64::from(creation.dwLowDateTime),
+    ))
 }
 
 #[cfg(not(windows))]

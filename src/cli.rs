@@ -148,6 +148,10 @@ pub(crate) fn app_for(vi: bool) -> Command {
 }
 
 pub fn run() -> Result<()> {
+    #[cfg(windows)]
+    if let Some(result) = runtime::private_command() {
+        return result;
+    }
     let vi = crate::localization::requested_language(std::env::args_os());
     set_language(vi);
     let matches = match app_for(vi).try_get_matches() {
@@ -300,6 +304,7 @@ pub fn run() -> Result<()> {
         }
         "status" => runtime::status(&state)?,
         "stop" => runtime::stop(
+            &workspace,
             &state,
             runtime::Target::requested(arguments),
             arguments.get_flag("dry-run"),

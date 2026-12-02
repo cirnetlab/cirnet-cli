@@ -8,6 +8,11 @@
 
 - Standardize English major-version changelog navigation.
 
+### Fixed
+
+- Keep Windows Interface services and their descendants in an owned Job Object. Require a confirmed shutdown before replacing a managed session.
+- Serialize dependency changes per Interface checkout. Reuse compatible npm installs and recover previous inputs after interrupted preparation.
+
 ## v0.3.0-dev.1 — Development
 
 This is a development version used in the Windows x64 Native Candidate workflow. The available Git tags and GitHub Releases provide no publication date for this version.

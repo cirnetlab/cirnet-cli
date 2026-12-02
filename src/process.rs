@@ -1,7 +1,9 @@
 use std::cell::Cell;
 #[cfg(windows)]
 use std::io;
-use std::process::{Child, Command, ExitStatus, Stdio};
+#[cfg(not(windows))]
+use std::process::Child;
+use std::process::{Command, ExitStatus, Stdio};
 
 use crate::localization::{self, Diagnostic, START_FAILED, message, text};
 use anyhow::{Context, Result, bail};
@@ -303,45 +305,9 @@ pub(crate) fn metadata_output(
 }
 
 #[cfg(windows)]
-pub(crate) struct ProcessJob {
-    _handle: std::os::windows::io::OwnedHandle,
-}
-
+mod windows_job;
 #[cfg(windows)]
-impl ProcessJob {
-    pub(crate) fn attach(child: &Child) -> Result<Self> {
-        use std::os::windows::io::AsRawHandle;
-        Self::attach_handle(child.as_raw_handle())
-    }
-
-    pub(crate) fn attach_handle(child: std::os::windows::io::RawHandle) -> Result<Self> {
-        use std::{mem, os::windows::io::FromRawHandle, ptr};
-        use windows_sys::Win32::System::JobObjects::*;
-        let handle = unsafe { CreateJobObjectW(ptr::null(), ptr::null()) };
-        if handle.is_null() {
-            return Err(io::Error::last_os_error().into());
-        }
-        // The newly created job handle was checked for null and has a single owner.
-        let guard = Self {
-            _handle: unsafe { std::os::windows::io::OwnedHandle::from_raw_handle(handle) },
-        };
-        let mut limits: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = unsafe { mem::zeroed() };
-        limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
-        if unsafe {
-            SetInformationJobObject(
-                handle,
-                JobObjectExtendedLimitInformation,
-                (&limits as *const JOBOBJECT_EXTENDED_LIMIT_INFORMATION).cast(),
-                mem::size_of_val(&limits) as u32,
-            )
-        } == 0
-            || unsafe { AssignProcessToJobObject(handle, child) } == 0
-        {
-            return Err(io::Error::last_os_error().into());
-        }
-        Ok(guard)
-    }
-}
+pub(crate) use windows_job::{ManagedChild, ProcessJob, exec_managed};
 
 #[cfg(unix)]
 pub(crate) struct ProcessJob(libc::pid_t);

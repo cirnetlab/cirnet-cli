@@ -130,6 +130,7 @@ pub(super) struct Runner {
     readers: [JoinHandle<()>; 2],
     exit: Option<ExitStatus>,
     cancelled: bool,
+    runtime_start: bool,
     started: Instant,
     rendered: Instant,
     vi: bool,
@@ -191,6 +192,7 @@ impl Runner {
             command.env("CNL_TUI_REPORT", nonce);
         }
         let mut worker = Self::spawn(command, !matches!(action, Some("run" | "dev" | "stop")), vi)?;
+        worker.runtime_start = matches!(action, Some("run" | "dev"));
         worker.report_marker =
             report_nonce.map(|nonce| format!("{}{nonce} ", crate::cli::TUI_REPORT_MARKER));
         Ok(worker)
@@ -248,6 +250,7 @@ impl Runner {
             readers,
             exit: None,
             cancelled: false,
+            runtime_start: false,
             started,
             rendered: started,
             vi,
@@ -332,11 +335,17 @@ impl Runner {
         if self.cancelled || self.exit.is_some() {
             return Ok(());
         }
-        let Some(job) = self.job.take() else {
+        if self.runtime_start {
+            // The detached runtime owner sees the startup handshake close.
+            self.child
+                .kill()
+                .map_err(|_| super::text(labels::CANNOT_CANCEL, self.vi))?;
+        } else if let Some(job) = self.job.take() {
+            drop(job);
+        } else {
             return Err(super::text(labels::CANNOT_CANCEL, self.vi));
-        };
+        }
         self.cancelled = true;
-        drop(job);
         Ok(())
     }
 }

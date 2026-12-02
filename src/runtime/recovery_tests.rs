@@ -10,8 +10,10 @@ struct Fixture {
 
 impl Fixture {
     fn new(case: &str) -> Self {
-        let dir =
-            build::output_dir(&std::env::temp_dir(), &format!("cnl-recovery-{case}")).unwrap();
+        let dir = crate::workspace::canonical(
+            &build::output_dir(&std::env::temp_dir(), &format!("cnl-recovery-{case}")).unwrap(),
+        )
+        .unwrap();
         fs::create_dir(dir.join("data")).unwrap();
         fs::write(dir.join("data/run.lock"), "").unwrap();
         let ports = [0; 3].map(|_| TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap());
@@ -85,7 +87,10 @@ fn stop_reconciles_an_exited_supervisor_with_a_clean_result() {
     fixture.save();
     fixture.result("clean");
 
-    let report = stop(&fixture.state, Some(Target::Interface), false).unwrap();
+    let workspace = Workspace {
+        root: fixture.state.dir.clone(),
+    };
+    let report = stop(&workspace, &fixture.state, Some(Target::Interface), false).unwrap();
     assert_eq!(report["state"], "stopped");
     assert!(read_instance(&fixture.state).unwrap().is_none());
     assert!(
@@ -97,7 +102,7 @@ fn stop_reconciles_an_exited_supervisor_with_a_clean_result() {
             .is_file()
     );
     assert_eq!(
-        stop(&fixture.state, Some(Target::Interface), false).unwrap()["state"],
+        stop(&workspace, &fixture.state, Some(Target::Interface), false).unwrap()["state"],
         "stopped"
     );
 }
@@ -120,6 +125,25 @@ fn run_reconciles_a_clean_result_before_candidate_selection() {
     )
     .unwrap_err();
     assert!(error.to_string().contains("candidate.json"), "{error:#}");
+    assert!(read_instance(&fixture.state).unwrap().is_none());
+}
+
+#[test]
+fn managed_crash_can_reconcile_without_a_reboot_when_the_job_is_gone() {
+    let mut fixture = Fixture::new("managed-crash");
+    fixture.pin_bundle();
+    fixture.control(RUN_ID);
+    fixture.instance.log_dir = fixture.state.dir.join("logs/runtime-123-456");
+    fs::create_dir_all(&fixture.instance.log_dir).unwrap();
+    let mut record = serde_json::to_value(&fixture.instance).unwrap();
+    record["managed"] = json!({
+        "owner":{"pid":u32::MAX,"created":100},
+        "workspace":fixture.state.dir,
+        "session":"runtime-123-456"
+    });
+    fixture.instance = serde_json::from_value(record).unwrap();
+    fixture.save();
+    fixture.reconcile(|| None).unwrap();
     assert!(read_instance(&fixture.state).unwrap().is_none());
 }
 
