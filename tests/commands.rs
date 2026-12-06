@@ -10,17 +10,17 @@ fn build_scope_is_explicit_and_orders_dependencies() {
             .is_err()
     );
     assert_eq!(
-        Repo::ordered(&[Repo::Remote, Repo::Simulator]),
+        Repo::ordered(&[Repo::Remote]),
         [
             Repo::Contracts,
-            Repo::Simulator,
+            Repo::Database,
             Repo::Hardware,
             Repo::Remote
         ]
     );
     assert!(
         app.clone()
-            .try_get_matches_from(["cnl", "build", "--all"])
+            .try_get_matches_from(["cnl", "build", "--repo", "remote"])
             .is_ok()
     );
     assert!(
@@ -41,6 +41,66 @@ fn build_scope_is_explicit_and_orders_dependencies() {
         ])
         .is_ok()
     );
+}
+
+#[test]
+fn fresh_system_build_requires_the_reviewed_nhspice_inputs() {
+    let app = cli::app();
+    let package = "reviewed NHSPICE package";
+    let digest = "a".repeat(64);
+    for (options, valid) in [
+        (&["--all"][..], false),
+        (&["--all", "--dry-run"][..], true),
+        (&["--all", "--nhspice-package", package][..], false),
+        (&["--all", "--nhspice-manifest-sha256", &digest][..], false),
+        (
+            &[
+                "--all",
+                "--nhspice-package",
+                package,
+                "--nhspice-manifest-sha256",
+                "wrong",
+            ][..],
+            false,
+        ),
+        (
+            &[
+                "--all",
+                "--nhspice-package",
+                package,
+                "--nhspice-manifest-sha256",
+                &digest,
+            ][..],
+            true,
+        ),
+        (
+            &[
+                "--repo",
+                "hardware",
+                "--nhspice-package",
+                package,
+                "--nhspice-manifest-sha256",
+                &digest,
+            ][..],
+            false,
+        ),
+    ] {
+        let result = app
+            .clone()
+            .try_get_matches_from(["cnl", "build"].into_iter().chain(options.iter().copied()));
+        assert_eq!(result.is_ok(), valid, "{options:?}: {result:?}");
+    }
+}
+
+#[test]
+fn build_and_verify_reject_the_retired_simulator_target() {
+    for command in ["build", "verify"] {
+        assert!(
+            cli::app()
+                .try_get_matches_from(["cnl", command, "--repo", "simulator", "--dry-run"])
+                .is_err()
+        );
+    }
 }
 
 #[test]

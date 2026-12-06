@@ -32,7 +32,7 @@
 | [Rust & Cargo](https://rustup.rs/) | **1.99.1**, as specified in `rust-toolchain.toml` |
 | [PowerShell](https://learn.microsoft.com/powershell/scripting/install/installing-powershell-on-windows) | **7.4+** (`pwsh`) |
 | [Visual Studio 2022](https://visualstudio.microsoft.com/vs/older-downloads/) | **Desktop development with C++**, MSVC x64 and Windows SDK |
-| [CMake](https://cmake.org/download/) | Build C++ Simulator |
+| [CMake](https://cmake.org/download/) | Remote native candidate tooling |
 | [Node.js](https://nodejs.org/en/download) | **26.x**, including npm |
 
 `cnl` **does not automatically install** the system toolchain. Cargo and npm automatically download the required dependencies during the build process. **Python `venv` is not required to run the Browser Interface**; Python is only used for certain specialized tests.
@@ -58,7 +58,7 @@ New-Item -ItemType Directory -Force $workspace | Out-Null
 Set-Location $workspace
 
 $repos = @(
-  "cirnet-cli", "cirnet-contracts", "cirnet-simulator",
+  "cirnet-cli", "cirnet-contracts", "cirnet-database",
   "cirnet-hardware", "cirnet-remote",
   "cirnet-interface", "cirnet-embedded-hardware"
 )
@@ -72,7 +72,7 @@ GitHub access permissions are required for private repositories. If all 7 local 
 
 ## 4. Build and Open the Browser Interface
 
-From the `cirnet-cli` directory:
+From the `cirnet-cli` directory, set `$reviewedNhspiceDirectory` to the extracted Windows x64 NHSPICE package and `$reviewedNhspiceSha256` to the reviewed SHA-256 of its `manifest.json`. See [Remote's native candidate guide](https://github.com/cirnetlab/cirnet-remote/blob/master/docs/en/operations/native-candidate.md).
 
 ```powershell
 # Check the toolchain
@@ -80,14 +80,14 @@ cnl doctor
 # Verify the environment
 cnl setup
 # Build the program
-cnl build --all
+cnl build --all --nhspice-package $reviewedNhspiceDirectory --nhspice-manifest-sha256 $reviewedNhspiceSha256
 # Open the Browser Interface
 cnl run --desktop interface --initialize-db
 ```
 
 - `cargo install` installs `cnl.exe` (by default in `%USERPROFILE%\.cargo\bin`). If the `cnl` command is not yet recognized, reopen the terminal and check `PATH`.
 - `cnl doctor` checks the toolchain; `cnl setup` verifies the environment.
-- `cnl build --all` builds and packages the native candidate, storing artifacts **outside the Git checkout**.
+- The system build uses the reviewed NHSPICE package and stores the native candidate **outside the Git checkout**.
 - `--initialize-db` is only for the **initial SQLite creation** in a new profile. For subsequent runs, use `cnl run --desktop interface`.
 
 | Mode | Command | Default URL |
@@ -103,7 +103,7 @@ The Vue/TypeScript interface belongs to `cirnet-interface`; the Rust REST/WebSoc
 | --- | --- |
 | `cargo build --release` | Build the program |
 | `cargo run --release` | Run the program |
-| `cnl build --all` | Build and package the native candidate |
+| `cnl build --all --nhspice-package <DIR> --nhspice-manifest-sha256 <SHA256>` | Build and package the native candidate |
 | `cnl run --desktop interface` | Run the Browser interface |
 | `cnl tui --lang vi` | Open the TUI in Vietnamese |
 | `cnl repos` | Open the Multi-Repository Manager |

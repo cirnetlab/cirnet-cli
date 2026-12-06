@@ -113,6 +113,22 @@ pub(crate) fn app_for(vi: bool) -> Command {
                         Arg::new("verification-sha256")
                             .long("verification-sha256")
                             .requires("reuse-candidate"),
+                        path("nhspice-package")
+                            .requires_all(["all", "nhspice-manifest-sha256"])
+                            .required_unless_present_any(["repo", "dry-run", "reuse-candidate"])
+                            .conflicts_with_all(["repo", "reuse-candidate"]),
+                        Arg::new("nhspice-manifest-sha256")
+                            .long("nhspice-manifest-sha256")
+                            .value_parser(move |value: &str| {
+                                if build::valid_sha(value) {
+                                    Ok(value.to_owned())
+                                } else {
+                                    Err(localization::text(localization::NHSPICE_DIGEST_FORMAT, vi))
+                                }
+                            })
+                            .requires_all(["all", "nhspice-package"])
+                            .required_unless_present_any(["repo", "dry-run", "reuse-candidate"])
+                            .conflicts_with_all(["repo", "reuse-candidate"]),
                         flag("offline"),
                         flag("dry-run"),
                         path("receipt"),

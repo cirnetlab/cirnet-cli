@@ -4,6 +4,8 @@ param(
     [Parameter(Mandatory,ParameterSetName='System')][string] $Remote,
     [Parameter(Mandatory,ParameterSetName='System')][string] $Selection,
     [Parameter(Mandatory,ParameterSetName='System')][string] $OutputParent,
+    [Parameter(Mandatory,ParameterSetName='System')][string] $NhspicePackage,
+    [Parameter(Mandatory,ParameterSetName='System')][string] $NhspiceManifestSha256,
     [Parameter(Mandatory,ParameterSetName='Component')][string] $Component,
     [Parameter(Mandatory,ParameterSetName='Component')][ValidateSet('build','test')][string] $CargoOperation,
     [Parameter(ParameterSetName='Component')][string] $ArtifactAllocator,
@@ -20,7 +22,14 @@ if ($env:VSCMD_ARG_TGT_ARCH -ne 'x64') {
 if ($PSCmdlet.ParameterSetName -eq 'System') {
     Push-Location -LiteralPath $Remote
     try {
-        & (Join-Path $Remote 'scripts/build-native-windows.ps1') -Selection $Selection -OutputParent $OutputParent -Offline:$Offline
+        $build = @{
+            Selection = $Selection
+            OutputParent = $OutputParent
+            NhspicePackage = $NhspicePackage
+            NhspiceManifestSha256 = $NhspiceManifestSha256
+            Offline = $Offline
+        }
+        & (Join-Path $Remote 'scripts/build-native-windows.ps1') @build
     } finally {
         Pop-Location
     }

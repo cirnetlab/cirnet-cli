@@ -17,7 +17,7 @@ use crate::{
 pub enum Repo {
     Cli,
     Contracts,
-    Simulator,
+    Database,
     Hardware,
     Remote,
     Interface,
@@ -28,7 +28,7 @@ impl Repo {
     pub const ALL: [Self; 7] = [
         Self::Cli,
         Self::Contracts,
-        Self::Simulator,
+        Self::Database,
         Self::Hardware,
         Self::Remote,
         Self::Interface,
@@ -37,7 +37,7 @@ impl Repo {
     pub const KEYS: [&str; 7] = [
         "cli",
         "contracts",
-        "simulator",
+        "database",
         "hardware",
         "remote",
         "interface",
@@ -51,7 +51,7 @@ impl Repo {
         match self {
             Self::Cli => "cirnet-cli",
             Self::Contracts => "cirnet-contracts",
-            Self::Simulator => "cirnet-simulator",
+            Self::Database => "cirnet-database",
             Self::Hardware => "cirnet-hardware",
             Self::Remote => "cirnet-remote",
             Self::Interface => "cirnet-interface",
@@ -68,11 +68,11 @@ impl Repo {
 
     fn dependencies(self) -> &'static [Self] {
         match self {
-            Self::Hardware => &[Self::Contracts, Self::Simulator],
-            Self::Remote => &[Self::Contracts, Self::Simulator, Self::Hardware],
+            Self::Hardware => &[Self::Contracts],
+            Self::Remote => &[Self::Contracts, Self::Database, Self::Hardware],
             Self::Interface => &[
                 Self::Contracts,
-                Self::Simulator,
+                Self::Database,
                 Self::Hardware,
                 Self::Remote,
             ],

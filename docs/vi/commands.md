@@ -41,7 +41,7 @@ Các ví dụ bên dưới dùng `cnl`. Nếu CLI chưa có trong PATH, dùng `&
 
 ## Các lệnh
 
-`<KEY>` là một trong các khóa `cli`, `contracts`, `simulator`, `hardware`, `remote`, `interface` hoặc `embedded`. `<RECEIPT>` là đường dẫn tới tệp `assembly-result.json` của ứng viên đã kiểm chứng. Dấu ngoặc vuông bao quanh đối số tùy chọn. Dấu ba chấm chỉ đối số có thể lặp lại.
+`<KEY>` là một trong các khóa `cli`, `contracts`, `database`, `hardware`, `remote`, `interface` hoặc `embedded`. `<RECEIPT>` là đường dẫn tới tệp `assembly-result.json` của ứng viên đã kiểm chứng. Dấu ngoặc vuông bao quanh đối số tùy chọn. Dấu ba chấm chỉ đối số có thể lặp lại.
 
 | Lệnh | Hành vi |
 | --- | --- |
@@ -61,7 +61,8 @@ Các ví dụ bên dưới dùng `cnl`. Nếu CLI chưa có trong PATH, dùng `&
 | `cnl repos register <REPO>` · `cnl repos remove <REPO>...` | Đăng ký repo GitHub chưa có checkout hoặc gỡ mục khỏi danh bạ. |
 | `cnl repos update` · `cnl repos update <REPO>...` · `cnl repos update --all` | Mở màn hình chọn hoặc cập nhật các checkout đã chọn theo fast-forward. |
 | `cnl repos fetch <REPO>...` · `cnl repos fetch --all` | Fetch từ remote đã cấu hình. Fetch và update hỗ trợ `--jobs N` và `--dry-run`. |
-| `cnl build --all [--offline] [--dry-run]` | Dựng ứng viên Windows x64 qua Remote và lưu receipt cho hồ sơ. Cờ `--offline` dùng phụ thuộc từ cache. |
+| `cnl build --all --nhspice-package <DIR> --nhspice-manifest-sha256 <SHA256> [--offline]` | Dựng ứng viên Windows x64 qua Remote và lưu receipt cho hồ sơ. Cờ `--offline` dùng phụ thuộc từ cache. |
+| `cnl build --all --dry-run` | Xem các repo mã nguồn cần dùng mà không dựng ứng viên. |
 | `cnl build --repo <KEY> [--repo <KEY> ...] [--offline] [--dry-run] [--receipt <RECEIPT>] [--fpga-toolchain <DIR>]` | Build các thành phần đã chọn theo thứ tự phụ thuộc. Chọn một trong hai cờ `--all` và `--repo`. Interface và Embedded dùng đầu vào từ ứng viên đã có. |
 | `cnl run [RUNTIME OPTIONS]` | Khởi động hệ thống native với Vite ở chế độ phát triển theo mặc định. Dùng `--mode packaged` để chạy Interface đóng gói đã kiểm chứng. |
 | `cnl dev [RUNTIME OPTIONS]` | Lệnh tương thích cho `run --mode development`. |
@@ -73,11 +74,11 @@ Các ví dụ bên dưới dùng `cnl`. Nếu CLI chưa có trong PATH, dùng `&
 | `cnl verify [--receipt <RECEIPT>] [--browser-cache <ABSOLUTE_DIR>] [--dry-run]` | Kiểm chứng ứng viên đóng gói. Lệnh dùng Chromium đã cài trong hồ sơ nếu có. Chỉ định cache tương thích để chạy cả phần kiểm thử trình duyệt. |
 | `cnl verify --repo <KEY> [--repo <KEY> ...] [--receipt <RECEIPT>] [--fpga-toolchain <DIR>] [--dry-run]` | Kiểm tra các thành phần đã chọn. Interface dùng đầu vào từ ứng viên. Embedded chạy kiểm thử RTL với bộ công cụ đã ghim. |
 
-Với Embedded, biến `CIRNET_FPGA_TOOLCHAIN_ROOT` cung cấp đường dẫn khi thiếu `--fpga-toolchain`. Đặt `CNL_VERIFICATION_PYTHON` để chọn executable Python cho các kiểm tra Simulator và Embedded. Cờ `--dry-run` chỉ hoạt động ở các lệnh đã liệt kê. Dùng `cnl doctor` để kiểm tra riêng các điều kiện cần thiết.
+Với Embedded, biến `CIRNET_FPGA_TOOLCHAIN_ROOT` cung cấp đường dẫn khi thiếu `--fpga-toolchain`. Đặt `CNL_VERIFICATION_PYTHON` để chọn executable Python cho các kiểm tra Embedded. Cờ `--dry-run` chỉ hoạt động ở các lệnh đã liệt kê. Dùng `cnl doctor` để kiểm tra riêng các điều kiện cần thiết.
 
 ### Trình quản lý repo
 
-Danh bạ của workspace nằm trong thư mục trạng thái ngoài Git. Chọn repo bằng `owner/name` trên GitHub, bí danh, đường dẫn cục bộ hoặc định danh như `r:12`. Các khóa component native hiện có vẫn dùng được. `cnl build --all` tiếp tục dùng đồ thị phụ thuộc bảy component.
+Danh bạ của workspace nằm trong thư mục trạng thái ngoài Git. Chọn repo bằng `owner/name` trên GitHub, bí danh, đường dẫn cục bộ hoặc định danh như `r:12`. Có thể dùng các khóa thành phần native để chọn repo.
 
 Tính năng khám phá GitHub dùng `gh` đã đăng nhập vào `github.com`. CLI đọc tất cả các trang repo mà tài khoản có quyền xem và lưu thời điểm làm mới danh mục theo workspace. Dùng `--refresh` để làm mới hoặc `--offline` để đọc cache ngoại tuyến. Clone và fetch dùng thông tin xác thực Git có quyền truy cập repo đã chọn.
 
@@ -136,7 +137,7 @@ Chạy Interface đóng gói trước. Dừng phiên đó trước khi chạy Vi
 ```powershell
 cnl doctor
 cnl setup
-cnl build --all
+cnl build --all --nhspice-package $reviewedNhspiceDirectory --nhspice-manifest-sha256 $reviewedNhspiceSha256
 cnl run --desktop interface --mode packaged --initialize-db
 cnl status
 cnl stop
@@ -204,4 +205,4 @@ source ./cnl-completion.bash
 
 Đặt `CIRNET_LOCAL_STORAGE_ROOT` trong tiến trình gọi lệnh. CLI dùng bộ cấp phát Contracts của workspace cho đầu ra phát triển thành phần. Giữ `CIRNET_ARTIFACTS_SESSION` khi lặp lệnh trên cùng worktree. Đặt `CARGO_TARGET_DIR` trong phiên đó nếu cần ghi đè. Lắp ráp hệ thống dùng namespace Remote. Lựa chọn candidate đã lưu yêu cầu bản ghi schema 1 với workspace, thư mục trạng thái, profile hiện tại và SHA-256 của manifest. Tùy chọn `--receipt` chọn trực tiếp receipt lắp ráp. Đầu ra thành phần dùng bộ cấp phát Contracts, mặc định dùng thư mục tạm khi chưa cấu hình.
 
-Từ shell MSVC x64, dùng `cnl build --all --reuse-candidate --receipt <ASSEMBLY_RECEIPT> --verification-evidence <RESULT> --verification-sha256 <HASH>` để dùng lại candidate đã review. Lệnh kiểm tra nguồn hiện tại, manifest và bằng chứng trình duyệt đóng gói trước khi cập nhật con trỏ profile. `cnl build --all` yêu cầu candidate mới. Khi kế thừa phiên build thành phần, mọi repo được chọn phải thuộc ngữ cảnh đã xác minh của phiên. Các lệnh build và test CLI liên quan lấy khóa độc quyền trên phiên đó.
+Từ shell MSVC x64, dùng `cnl build --all --reuse-candidate --receipt <ASSEMBLY_RECEIPT> --verification-evidence <RESULT> --verification-sha256 <HASH>` để dùng lại candidate đã review. Lệnh kiểm tra nguồn hiện tại, manifest và bằng chứng trình duyệt đóng gói trước khi cập nhật con trỏ profile. Để dựng ứng viên mới, truyền đường dẫn thư mục gói NHSPICE Windows x64 đã giải nén và SHA-256 đã kiểm chứng của tệp `manifest.json`. Remote xác minh các đầu vào này khi lắp ráp gói. Xem [hướng dẫn ứng viên native của Remote](https://github.com/cirnetlab/cirnet-remote/blob/master/docs/vi/operations/native-candidate.md). Khi kế thừa phiên build thành phần, mọi repo được chọn phải thuộc ngữ cảnh đã xác minh của phiên. Các lệnh build và test CLI liên quan lấy khóa độc quyền trên phiên đó.

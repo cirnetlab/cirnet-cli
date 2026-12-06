@@ -38,7 +38,7 @@ pub(crate) const ENTRIES: &[Entry] = &[
         label: localization::MENU_BUILD_LABEL,
         detail: localization::MENU_BUILD_DETAIL,
         command: "build",
-        recommendation: Some("--all"),
+        recommendation: Some("--all --dry-run"),
     },
     Entry {
         label: localization::MENU_RUN_LABEL,

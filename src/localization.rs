@@ -207,6 +207,14 @@ pub(crate) fn option(id: &str) -> Option<Localized> {
             "Reviewed SHA-256 of the verification result",
             "SHA-256 đã review của kết quả xác minh",
         ],
+        "nhspice-package" => [
+            "Directory containing the reviewed portable NHSPICE package",
+            "Thư mục chứa gói NHSPICE portable đã kiểm chứng",
+        ],
+        "nhspice-manifest-sha256" => [
+            "Reviewed SHA-256 of the portable NHSPICE manifest",
+            "SHA-256 đã kiểm chứng của manifest NHSPICE portable",
+        ],
         "offline" => [
             "Use cached data without accessing the network",
             "Dùng dữ liệu trong cache mà không truy cập mạng",
@@ -542,6 +550,7 @@ messages! {
     INTERFACE_RUNTIME_DIRECTORY => "Interface .runtime directory must be an ordinary directory", "Thư mục .runtime của Interface phải là thư mục thông thường";
     INTERFACE_INPUTS_PRESERVED => "Preserved previous Interface inputs at", "Đã lưu các đầu vào Interface trước đó tại";
     VERIFY_RUNNER_MISSING => "The selected candidate has no staged native smoke runner", "Ứng viên đã chọn thiếu trình chạy kiểm thử nhanh native";
+    NHSPICE_DIGEST_FORMAT => "Enter a SHA-256 with 64 lowercase hexadecimal characters", "Nhập SHA-256 gồm 64 ký tự hệ thập lục phân viết thường";
     RTL_TOOLCHAIN_REQUIRED => "Set --fpga-toolchain to the pinned Embedded Hardware toolchain root", "Đặt --fpga-toolchain tới thư mục gốc toolchain Embedded Hardware đã ghim";
     PROFILE_PORTS => "HTTP, Hardware RPC and Vite ports must be distinct and in 1024..=65535", "Cổng HTTP, Hardware RPC và Vite phải khác nhau và nằm trong 1024..=65535";
     PROFILE_NAME => "Use a profile name with letters, digits, hyphens or underscores", "Tên hồ sơ chỉ dùng chữ cái, chữ số, dấu gạch ngang hoặc gạch dưới";

@@ -41,7 +41,7 @@ The rest of this reference uses `cnl`. If it is not on PATH, call the executable
 
 ## Commands
 
-`<KEY>` is one of `cli`, `contracts`, `simulator`, `hardware`, `remote`, `interface`, or `embedded`. `<RECEIPT>` is the path to a verified candidate's `assembly-result.json`. Square brackets enclose optional arguments. An ellipsis means an argument can be repeated.
+`<KEY>` is one of `cli`, `contracts`, `database`, `hardware`, `remote`, `interface`, or `embedded`. `<RECEIPT>` is the path to a verified candidate's `assembly-result.json`. Square brackets enclose optional arguments. An ellipsis means an argument can be repeated.
 
 | Command | Behavior |
 | --- | --- |
@@ -61,7 +61,8 @@ The rest of this reference uses `cnl`. If it is not on PATH, call the executable
 | `cnl repos register <REPO>` · `cnl repos remove <REPO>...` | Register a GitHub repository without cloning, or remove registry membership. |
 | `cnl repos update` · `cnl repos update <REPO>...` · `cnl repos update --all` | Open the interactive selector, or update the selected checkouts with fast-forward only. |
 | `cnl repos fetch <REPO>...` · `cnl repos fetch --all` | Fetch configured remotes. Fetch and update accept `--jobs N` and `--dry-run`. |
-| `cnl build --all [--offline] [--dry-run]` | Assemble the Windows x64 candidate through Remote and save its receipt for the profile. `--offline` uses cached dependencies. |
+| `cnl build --all --nhspice-package <DIR> --nhspice-manifest-sha256 <SHA256> [--offline]` | Assemble the Windows x64 candidate through Remote and save its receipt for the profile. `--offline` uses cached dependencies. |
+| `cnl build --all --dry-run` | Show the required source repositories without building. |
 | `cnl build --repo <KEY> [--repo <KEY> ...] [--offline] [--dry-run] [--receipt <RECEIPT>] [--fpga-toolchain <DIR>]` | Build selected components in dependency order. `--all` and `--repo` are mutually exclusive. Interface and Embedded use inputs from an existing candidate. |
 | `cnl run [RUNTIME OPTIONS]` | Start the native stack with Vite in development mode by default. Select `--mode packaged` for the verified packaged Interface. |
 | `cnl dev [RUNTIME OPTIONS]` | Compatibility command for `run --mode development`. |
@@ -73,11 +74,11 @@ The rest of this reference uses `cnl`. If it is not on PATH, call the executable
 | `cnl verify [--receipt <RECEIPT>] [--browser-cache <ABSOLUTE_DIR>] [--dry-run]` | Verify the packaged candidate. Uses the profile's installed Chromium if available. Supply a compatible cache explicitly to include browser coverage. |
 | `cnl verify --repo <KEY> [--repo <KEY> ...] [--receipt <RECEIPT>] [--fpga-toolchain <DIR>] [--dry-run]` | Run selected component checks. Interface tests use staged candidate inputs. Embedded runs its RTL checks with a pinned toolchain. |
 
-For Embedded, `CIRNET_FPGA_TOOLCHAIN_ROOT` is the fallback for `--fpga-toolchain`. Set `CNL_VERIFICATION_PYTHON` to select the Python executable for Simulator and Embedded checks. `--dry-run` is command-specific. Use `cnl doctor` to check prerequisites separately.
+For Embedded, `CIRNET_FPGA_TOOLCHAIN_ROOT` is the fallback for `--fpga-toolchain`. Set `CNL_VERIFICATION_PYTHON` to select the Python executable for Embedded checks. `--dry-run` is command-specific. Use `cnl doctor` to check prerequisites separately.
 
 ### Repository Manager
 
-The workspace registry lives outside Git in the state directory. Use a GitHub `owner/name`, a configured alias, a local path, or an identifier such as `r:12` to select a repository. The existing native component keys are still available. `cnl build --all` continues to use the seven-component dependency graph.
+The workspace registry lives outside Git in the state directory. Use a GitHub `owner/name`, a configured alias, a local path, or an identifier such as `r:12` to select a repository. The native component keys are also available for repository selection.
 
 GitHub discovery uses `gh` signed in to `github.com`. It paginates repositories visible to that account and keeps a timestamped workspace cache. Use `--refresh` to update the cache or `--offline` to read it without contacting GitHub. Cloning and fetching use Git credentials with access to the selected repository.
 
@@ -136,7 +137,7 @@ Run the packaged Interface first. Stop that session before using the same profil
 ```powershell
 cnl doctor
 cnl setup
-cnl build --all
+cnl build --all --nhspice-package $reviewedNhspiceDirectory --nhspice-manifest-sha256 $reviewedNhspiceSha256
 cnl run --desktop interface --mode packaged --initialize-db
 cnl status
 cnl stop
@@ -204,4 +205,4 @@ source ./cnl-completion.bash
 
 Set `CIRNET_LOCAL_STORAGE_ROOT` in the invoking process. The CLI uses the workspace Contracts allocator for component development output. Retain `CIRNET_ARTIFACTS_SESSION` for repeated commands on the same worktree. Keep any `CARGO_TARGET_DIR` override inside the session. System assembly uses the Remote namespace. The saved candidate selection requires a schema 1 record with the current workspace, state directory, profile and manifest SHA-256. An explicit `--receipt` selects an assembly receipt directly. Component output uses the Contracts allocator, with temporary storage as its unconfigured default.
 
-From an x64 MSVC developer shell, use `cnl build --all --reuse-candidate --receipt <ASSEMBLY_RECEIPT> --verification-evidence <RESULT> --verification-sha256 <HASH>` to reuse a reviewed candidate. The command checks the live source selection, published manifest and packaged browser evidence before updating the profile pointer. `cnl build --all` requests a fresh candidate. With an inherited component session, all selected component repositories must belong to its verified context. Related CLI build and test operations take an exclusive lock on that session.
+From an x64 MSVC developer shell, use `cnl build --all --reuse-candidate --receipt <ASSEMBLY_RECEIPT> --verification-evidence <RESULT> --verification-sha256 <HASH>` to reuse a reviewed candidate. The command checks the live source selection, published manifest and packaged browser evidence before updating the profile pointer. For a fresh candidate, pass the extracted Windows x64 NHSPICE package directory and the reviewed SHA-256 of its `manifest.json`. Remote verifies those inputs when assembling the bundle. See [Remote's native candidate guide](https://github.com/cirnetlab/cirnet-remote/blob/master/docs/en/operations/native-candidate.md). With an inherited component session, all selected component repositories must belong to its verified context. Related CLI build and test operations take an exclusive lock on that session.

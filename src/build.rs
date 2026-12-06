@@ -184,7 +184,7 @@ pub fn sha(path: &Path) -> Result<String> {
     Ok(format!("{:x}", Sha256::digest(fs::read(path)?)))
 }
 
-fn valid_sha(value: &str) -> bool {
+pub(crate) fn valid_sha(value: &str) -> bool {
     value.len() == 64
         && value
             .bytes()
@@ -312,6 +312,13 @@ pub fn build(workspace: &Workspace, state: &State, args: &ArgMatches) -> Result<
         );
     }
     if all {
+        let package = canonical(
+            args.get_one::<PathBuf>("nhspice-package")
+                .context("Missing NHSPICE package")?,
+        )?;
+        let digest = args
+            .get_one::<String>("nhspice-manifest-sha256")
+            .context("Missing NHSPICE manifest SHA-256")?;
         let remote = workspace.require(Repo::Remote)?;
         let mut allocator = Command::new("node");
         in_build_directory(&mut allocator, &remote);
@@ -339,7 +346,11 @@ pub fn build(workspace: &Workspace, state: &State, args: &ArgMatches) -> Result<
             .arg("-Selection")
             .arg(selection)
             .arg("-OutputParent")
-            .arg(&output);
+            .arg(&output)
+            .arg("-NhspicePackage")
+            .arg(package)
+            .arg("-NhspiceManifestSha256")
+            .arg(digest);
         if args.get_flag("offline") {
             command.arg("-Offline");
         }
@@ -381,9 +392,6 @@ pub fn build(workspace: &Workspace, state: &State, args: &ArgMatches) -> Result<
         let output = development_output(workspace, &dir)?;
         let _output_lock = lock_component_output(&output)?;
         match repo {
-            Repo::Simulator => {
-                simulator(&dir, &output)?;
-            }
             Repo::Interface => {
                 #[cfg(not(windows))]
                 bail!("The Interface component build requires Windows npm.cmd");
@@ -589,24 +597,6 @@ pub fn verify(workspace: &Workspace, state: &State, args: &ArgMatches) -> Result
         };
         let _output_lock = lock_component_output(&output)?;
         match repo {
-            Repo::Simulator => {
-                let worker = simulator(&dir, &output)?;
-                run(Command::new(python())
-                    .current_dir(&dir)
-                    .args([
-                        "-B",
-                        "-m",
-                        "pytest",
-                        "-q",
-                        "-p",
-                        "no:cacheprovider",
-                        "--basetemp",
-                    ])
-                    .arg(output.join("sim-pytest"))
-                    .arg("tests")
-                    .env("CIRNET_TEST_CPP_WORKER_SHA256", sha(&worker)?)
-                    .env("CIRNET_TEST_CPP_WORKER", worker))?;
-            }
             Repo::Embedded => rtl(
                 workspace,
                 &dir,
@@ -692,27 +682,6 @@ fn in_build_directory<'a>(command: &'a mut Command, directory: &Path) -> &'a mut
         command.env_remove(name);
     }
     command.current_dir(directory)
-}
-
-fn simulator(root: &Path, output: &Path) -> Result<PathBuf> {
-    let build = output.join("simulator-build");
-    let install = output.join("simulator");
-    run(Command::new("cmake")
-        .arg("-S")
-        .arg(root)
-        .arg("-B")
-        .arg(&build)
-        .args(["-G", "Visual Studio 17 2022", "-A", "x64"]))?;
-    run(Command::new("cmake")
-        .arg("--build")
-        .arg(&build)
-        .args(["--config", "Release"]))?;
-    run(Command::new("cmake")
-        .arg("--install")
-        .arg(&build)
-        .args(["--config", "Release", "--prefix"])
-        .arg(&install))?;
-    Ok(install.join("bin/cirnet-simulator-worker.exe"))
 }
 
 fn python() -> std::ffi::OsString {

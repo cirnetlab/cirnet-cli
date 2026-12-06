@@ -861,7 +861,8 @@ mod tests {
             ("cnl repos d", "discover"),
             ("dev --desktop int", "interface"),
             ("run --desktop=int", "interface"),
-            ("build --repo sim", "simulator"),
+            ("build --repo dat", "database"),
+            ("build --all --nhspice-p", "--nhspice-package"),
             ("repos update em", "embedded"),
         ] {
             let candidates = completion.suggestions(input, input.len());

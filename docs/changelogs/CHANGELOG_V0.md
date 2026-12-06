@@ -6,6 +6,7 @@
 
 ### Changed
 
+- Use the reviewed NHSPICE package for fresh Windows system builds and align the required checkouts with Remote's source selection.
 - Require scoped schema 1 candidate selection and use the Contracts allocator for component build and verification outputs.
 - Standardize English major-version changelog navigation.
 
