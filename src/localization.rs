@@ -524,7 +524,6 @@ messages! {
     CANDIDATE_SCOPE => "Candidate selection belongs to", "Lựa chọn ứng viên thuộc về";
     CANDIDATE_SCOPE_GUIDANCE => "Use that scope or choose a different --state-dir or --profile", "Dùng phạm vi đó hoặc chọn --state-dir hay --profile khác";
     CANDIDATE_RECORDED_RECEIPT => "Invalid recorded receipt path or manifest digest", "Đường dẫn receipt hoặc mã băm manifest đã lưu không hợp lệ";
-    LEGACY_RECEIPT_PATH => "The legacy receipt path must be absolute", "Đường dẫn receipt cũ phải là đường dẫn tuyệt đối";
     CANDIDATE_SELECT => "Cannot select a candidate for workspace", "Không thể chọn ứng viên cho workspace";
     CANDIDATE_SELECTION_FILE => "Expected selection file", "Cần tệp lựa chọn";
     CANDIDATE_SELECT_GUIDANCE => "Run cnl build --all with the same scope, or pass --receipt <assembly-result.json>", "Chạy cnl build --all trong cùng phạm vi hoặc truyền --receipt <assembly-result.json>";

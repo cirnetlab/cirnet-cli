@@ -33,7 +33,7 @@ if ($PSCmdlet.ParameterSetName -eq 'System') {
         if ($null -ne $env:CIRNET_LOCAL_STORAGE_ROOT -or !$env:CARGO_TARGET_DIR) {
             if (!$ArtifactAllocator) {
                 $workspace = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
-                $ArtifactAllocator = Join-Path $workspace 'cirnet-contracts/tools/artifact-paths/cirnet_artifact_paths/artifact-paths.mjs'
+                $ArtifactAllocator = Join-Path $workspace 'cirnet-contracts/packages/artifact-paths/cirnet_artifact_paths/artifact-paths.mjs'
             }
             if ($env:CARGO_BUILD_TARGET_DIR -or $env:CARGO_BUILD_BUILD_DIR -or $env:CARGO_BUILD_DIR) {
                 throw 'Use only CARGO_TARGET_DIR for an explicit component build directory.'

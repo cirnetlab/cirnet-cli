@@ -38,13 +38,6 @@ impl Candidate {
     }
 }
 
-#[derive(Debug, Deserialize)]
-#[serde(untagged)]
-enum SavedCandidate {
-    Scoped(CandidateSelection),
-    Legacy(PathBuf),
-}
-
 #[derive(Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct CandidateSelection {
@@ -93,6 +86,33 @@ impl CandidateSelection {
     }
 }
 
+fn validate_candidate_replacement(
+    pointer: &Path,
+    workspace: &Workspace,
+    state: &State,
+) -> Result<()> {
+    let bytes = match fs::read(pointer) {
+        Ok(bytes) => bytes,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(error) => return Err(error.into()),
+    };
+    let saved: Value = serde_json::from_slice(&bytes)?;
+    // A retired path-only pointer may be replaced after a successful build, but
+    // it supplies no input or authority for that build. The receipt stays on disk.
+    if saved.is_string() {
+        return Ok(());
+    }
+    let record: CandidateSelection = serde_json::from_value(saved).with_context(|| {
+        format!(
+            "{} {}. {}",
+            message(localization::CANDIDATE_SELECTION_FILE),
+            pointer.display(),
+            message(localization::CANDIDATE_SCOPE_GUIDANCE)
+        )
+    })?;
+    record.validate_scope(workspace, state)
+}
+
 pub fn candidate(
     workspace: &Workspace,
     state: &State,
@@ -103,19 +123,12 @@ pub fn candidate(
         (receipt.clone(), None)
     } else {
         let saved = (|| -> Result<_> {
-            match serde_json::from_slice(&fs::read(&pointer)?)? {
-                SavedCandidate::Scoped(record) => {
-                    record.validate_scope(workspace, state)?;
-                    if !record.receipt.is_absolute() || !valid_sha(&record.manifest_sha256) {
-                        bail!("{}", message(localization::CANDIDATE_RECORDED_RECEIPT));
-                    }
-                    Ok((record.receipt, Some(record.manifest_sha256)))
-                }
-                SavedCandidate::Legacy(path) if path.is_absolute() => Ok((path, None)),
-                SavedCandidate::Legacy(_) => {
-                    bail!("{}", message(localization::LEGACY_RECEIPT_PATH))
-                }
+            let record: CandidateSelection = serde_json::from_slice(&fs::read(&pointer)?)?;
+            record.validate_scope(workspace, state)?;
+            if !record.receipt.is_absolute() || !valid_sha(&record.manifest_sha256) {
+                bail!("{}", message(localization::CANDIDATE_RECORDED_RECEIPT));
             }
+            Ok((record.receipt, Some(record.manifest_sha256)))
         })();
         saved.with_context(|| {
             format!(
@@ -189,7 +202,7 @@ pub fn output_dir(parent: &Path, label: &str) -> Result<PathBuf> {
 fn storage_allocator(workspace: &Workspace) -> Result<PathBuf> {
     Ok(workspace
         .require(Repo::Contracts)?
-        .join("tools/artifact-paths/cirnet_artifact_paths/artifact-paths.mjs"))
+        .join("packages/artifact-paths/cirnet_artifact_paths/artifact-paths.mjs"))
 }
 
 fn development_output(workspace: &Workspace, root: &Path) -> Result<PathBuf> {
@@ -267,13 +280,9 @@ pub fn build(workspace: &Workspace, state: &State, args: &ArgMatches) -> Result<
         .collect::<Result<Vec<_>>>()?;
     let _lock = state.lock()?;
     let pointer = state.dir.join("candidate.json");
-    if all
-        && let Ok(bytes) = fs::read(&pointer)
-        && let Ok(SavedCandidate::Scoped(record)) = serde_json::from_slice(&bytes)
-    {
-        record.validate_scope(workspace, state)?;
+    if all {
+        validate_candidate_replacement(&pointer, workspace, state)?;
     }
-    let centralized = env::var_os("CIRNET_LOCAL_STORAGE_ROOT").is_some();
     if reuse {
         let selected = candidate(workspace, state, args.get_one("receipt"))?;
         let evidence = canonical(
@@ -304,17 +313,14 @@ pub fn build(workspace: &Workspace, state: &State, args: &ArgMatches) -> Result<
     }
     if all {
         let remote = workspace.require(Repo::Remote)?;
-        let mut parent = state.dir.join("builds");
-        if centralized {
-            let mut allocator = Command::new("node");
-            in_build_directory(&mut allocator, &remote);
-            let resolved = capture(
-                allocator
-                    .arg(storage_allocator(workspace)?)
-                    .arg("--parent-info"),
-            )?;
-            parent = PathBuf::from(resolved.trim());
-        }
+        let mut allocator = Command::new("node");
+        in_build_directory(&mut allocator, &remote);
+        let parent = capture(
+            allocator
+                .arg(storage_allocator(workspace)?)
+                .arg("--parent-info"),
+        )?;
+        let parent = PathBuf::from(parent.trim());
         let output = output_dir(&parent, "build")?;
         let selection = output.join("selection.json");
         let mut select = Command::new("node");
@@ -338,10 +344,8 @@ pub fn build(workspace: &Workspace, state: &State, args: &ArgMatches) -> Result<
             command.arg("-Offline");
         }
         in_build_directory(&mut command, &remote);
-        if centralized {
-            command.env_remove("CIRNET_ARTIFACTS_DIR");
-            command.env_remove("NETCIRCUIT_ARTIFACTS_DIR");
-        }
+        command.env_remove("CIRNET_ARTIFACTS_DIR");
+        command.env_remove("NETCIRCUIT_ARTIFACTS_DIR");
         run(&mut command)?;
         let mut receipts = Vec::new();
         for entry in fs::read_dir(&output)? {
@@ -362,9 +366,7 @@ pub fn build(workspace: &Workspace, state: &State, args: &ArgMatches) -> Result<
         );
     }
 
-    if centralized {
-        validate_inherited_output(workspace, &roots)?;
-    }
+    validate_inherited_output(workspace, &roots)?;
     let chosen = if selection
         .iter()
         .any(|repo| matches!(repo, Repo::Interface | Repo::Embedded))
@@ -373,19 +375,11 @@ pub fn build(workspace: &Workspace, state: &State, args: &ArgMatches) -> Result<
     } else {
         None
     };
-    let legacy_output = (!centralized)
-        .then(|| output_dir(&state.dir.join("builds"), "build"))
-        .transpose()?;
     let mut outputs = Vec::new();
     for repo in selection {
         let dir = workspace.require(repo)?;
-        let output = match &legacy_output {
-            Some(path) => path.clone(),
-            None => development_output(workspace, &dir)?,
-        };
-        let _output_lock = centralized
-            .then(|| lock_component_output(&output))
-            .transpose()?;
+        let output = development_output(workspace, &dir)?;
+        let _output_lock = lock_component_output(&output)?;
         match repo {
             Repo::Simulator => {
                 simulator(&dir, &output)?;
@@ -396,7 +390,7 @@ pub fn build(workspace: &Workspace, state: &State, args: &ArgMatches) -> Result<
                 #[cfg(windows)]
                 {
                     let build = chosen.as_ref().unwrap();
-                    crate::runtime::verify_legacy_web_inactive(state)?;
+                    crate::runtime::verify_unmanaged_web_inactive(state)?;
                     let logs = output_dir(&output, "interface-build")?;
                     let session = logs
                         .file_name()
@@ -410,14 +404,12 @@ pub fn build(workspace: &Workspace, state: &State, args: &ArgMatches) -> Result<
                     })?;
                     let mut npm = Command::new("npm.cmd");
                     npm.args(["run", "build"]).current_dir(&dir);
-                    if centralized {
-                        npm.env(
-                            "CIRNET_ARTIFACT_PATHS_MODULE",
-                            storage_allocator(workspace)?,
-                        )
-                        .env("CIRNET_ARTIFACTS_SESSION", &output)
-                        .env("NETCIRCUIT_ARTIFACTS_SESSION", &output);
-                    }
+                    npm.env(
+                        "CIRNET_ARTIFACT_PATHS_MODULE",
+                        storage_allocator(workspace)?,
+                    )
+                    .env("CIRNET_ARTIFACTS_SESSION", &output)
+                    .env("NETCIRCUIT_ARTIFACTS_SESSION", &output);
                     web_dependencies::run_build(&job, &npm, &logs.join("build.log"))?;
                 }
             }
@@ -579,33 +571,23 @@ pub fn verify(workspace: &Workspace, state: &State, args: &ArgMatches) -> Result
             json!({"state":"verified","receipt":candidate.receipt,"browser":browser.is_some()}),
         );
     }
-    let centralized = env::var_os("CIRNET_LOCAL_STORAGE_ROOT").is_some();
-    let legacy_output = (!centralized)
-        .then(|| output_dir(&state.dir.join("verification"), "verify"))
-        .transpose()?;
-    if centralized {
-        let roots = targets
-            .iter()
-            .filter(|repo| **repo != Repo::Interface)
-            .map(|repo| workspace.require(*repo))
-            .collect::<Result<Vec<_>>>()?;
-        validate_inherited_output(workspace, &roots)?;
-    }
+    let roots = targets
+        .iter()
+        .filter(|repo| **repo != Repo::Interface)
+        .map(|repo| workspace.require(*repo))
+        .collect::<Result<Vec<_>>>()?;
+    validate_inherited_output(workspace, &roots)?;
     let mut outputs = Vec::new();
     for repo in &targets {
         let dir = workspace.require(*repo)?;
-        let output = match &legacy_output {
-            Some(path) => path.clone(),
-            None if *repo == Repo::Interface => {
-                candidate(workspace, state, args.get_one("receipt"))?
-                    .session()
-                    .to_path_buf()
-            }
-            None => development_output(workspace, &dir)?,
+        let output = if *repo == Repo::Interface {
+            candidate(workspace, state, args.get_one("receipt"))?
+                .session()
+                .to_path_buf()
+        } else {
+            development_output(workspace, &dir)?
         };
-        let _output_lock = centralized
-            .then(|| lock_component_output(&output))
-            .transpose()?;
+        let _output_lock = lock_component_output(&output)?;
         match repo {
             Repo::Simulator => {
                 let worker = simulator(&dir, &output)?;
@@ -758,7 +740,7 @@ fn rtl(
         storage_allocator(workspace)?
     } else {
         candidate.session().join(
-            "src/cirnet-contracts/tools/artifact-paths/cirnet_artifact_paths/artifact-paths.mjs",
+            "src/cirnet-contracts/packages/artifact-paths/cirnet_artifact_paths/artifact-paths.mjs",
         )
     };
     let mut command = Command::new(python());
@@ -794,7 +776,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn candidate_selection_pins_scope_and_digest_and_preserves_legacy_receipts() {
+    fn candidate_selection_pins_scope_and_digest_and_rejects_unscoped_paths() {
         let root = output_dir(&env::temp_dir(), "cnl-candidate-test").unwrap();
         let workspace = Workspace {
             root: canonical(&root).unwrap(),
@@ -809,14 +791,20 @@ mod tests {
         };
         let record = CandidateSelection::new(&workspace, &state, &candidate);
         write_json(&pointer, &candidate.receipt).unwrap();
-        let legacy: SavedCandidate = serde_json::from_slice(&fs::read(&pointer).unwrap()).unwrap();
-        assert!(matches!(legacy, SavedCandidate::Legacy(path) if path == candidate.receipt));
+        validate_candidate_replacement(&pointer, &workspace, &state).unwrap();
+        let rejection = candidate_for_test(&workspace, &state, None);
+        assert!(
+            rejection.contains("candidate.json") && rejection.contains("--receipt"),
+            "{rejection}"
+        );
+        assert!(
+            !rejection.contains(message(localization::RECEIPT_UNUSABLE)),
+            "{rejection}"
+        );
 
         write_json(&pointer, &record).unwrap();
         let bytes = fs::read(&pointer).unwrap();
-        let SavedCandidate::Scoped(roundtrip) = serde_json::from_slice(&bytes).unwrap() else {
-            panic!("expected an atomically replaced scoped candidate");
-        };
+        let roundtrip: CandidateSelection = serde_json::from_slice(&bytes).unwrap();
         assert_eq!(roundtrip.receipt, candidate.receipt);
         assert_eq!(roundtrip.manifest_sha256, candidate.manifest_sha256);
         roundtrip.validate_scope(&workspace, &state).unwrap();
@@ -845,6 +833,9 @@ mod tests {
                     .validate_scope(&wrong_workspace, &wrong_state)
                     .is_err()
             );
+            assert!(
+                validate_candidate_replacement(&pointer, &wrong_workspace, &wrong_state).is_err()
+            );
         }
 
         let failed = candidate_for_test(&workspace, &state, None);
@@ -856,6 +847,20 @@ mod tests {
         );
         let alternate = candidate_for_test(&workspace, &state, Some(&root.join("alternate.json")));
         assert!(alternate.contains("alternate.json"), "{alternate}");
+        fs::create_dir(&candidate.directory).unwrap();
+        write_json(
+            &candidate.receipt,
+            &json!({
+                "directory": canonical(&candidate.directory).unwrap(),
+                "manifestSha256": "b".repeat(64),
+            }),
+        )
+        .unwrap();
+        let mismatch = candidate_for_test(&workspace, &state, None);
+        assert!(
+            mismatch.contains(message(localization::RECEIPT_DIGEST)),
+            "{mismatch}"
+        );
         assert_eq!(fs::read(&pointer).unwrap(), bytes);
     }
 

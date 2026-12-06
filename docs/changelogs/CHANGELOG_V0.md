@@ -6,6 +6,7 @@
 
 ### Changed
 
+- Require scoped schema 1 candidate selection and use the Contracts allocator for component build and verification outputs.
 - Standardize English major-version changelog navigation.
 
 ### Fixed

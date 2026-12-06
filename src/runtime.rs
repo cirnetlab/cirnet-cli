@@ -241,7 +241,7 @@ fn browser_active(instance: &Instance) -> Result<bool> {
 }
 
 #[cfg(windows)]
-pub(crate) fn verify_legacy_web_inactive(state: &State) -> Result<()> {
+pub(crate) fn verify_unmanaged_web_inactive(state: &State) -> Result<()> {
     if let Some(instance) = read_instance(state)?
         && instance.managed.is_none()
         && instance.dev
