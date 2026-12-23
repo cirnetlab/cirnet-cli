@@ -52,7 +52,7 @@ impl Fixture {
     fn init(&self, path: &str) -> PathBuf {
         let path = self.workspace.join(path);
         fs::create_dir_all(&path).unwrap();
-        self.git(&path, &["init", "-q", "-b", "main"]);
+        self.git(&path, &["init", "-q", "--template=", "-b", "main"]);
         path
     }
 
