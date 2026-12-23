@@ -30,6 +30,15 @@ pub(crate) fn command() -> clap::Command {
             .long("offline")
             .action(ArgAction::SetTrue)
     };
+    let selection = || {
+        [
+            Arg::new("revision").long("revision"),
+            Arg::new("verification")
+                .long("verification")
+                .action(ArgAction::SetTrue),
+            Arg::new("tool").long("tool").action(ArgAction::Append),
+        ]
+    };
     let fingerprint = || Arg::new("preview-id").long("preview-id");
     let approval = || {
         Arg::new("allow-installer")
@@ -45,9 +54,10 @@ pub(crate) fn command() -> clap::Command {
         Cli::new("diagnose").arg(repo()),
         Cli::new("resolve")
             .arg(repo().required(true))
-            .arg(Arg::new("revision").long("revision")),
+            .args(selection()),
         Cli::new("preview")
             .arg(repo().required(true))
+            .args(selection())
             .arg(offline())
             .arg(
                 Arg::new("operation")
@@ -62,18 +72,22 @@ pub(crate) fn command() -> clap::Command {
             .arg(id())
             .arg(fingerprint().required(true))
             .arg(approval()),
-        Cli::new("exec").arg(repo().required(true)).arg(
-            Arg::new("program")
-                .required(true)
-                .num_args(1..)
-                .last(true)
-                .value_parser(value_parser!(std::ffi::OsString)),
-        ),
+        Cli::new("exec")
+            .arg(repo().required(true))
+            .args(selection())
+            .arg(
+                Arg::new("program")
+                    .required(true)
+                    .num_args(1..)
+                    .last(true)
+                    .value_parser(value_parser!(std::ffi::OsString)),
+            ),
     ];
     commands.extend(
         ["setup", "install", "update", "repair", "verify"].map(|name| {
             Cli::new(name)
                 .arg(repo().required(true))
+                .args(selection())
                 .arg(offline())
                 .arg(fingerprint())
                 .arg(approval().requires("preview-id"))
@@ -169,7 +183,17 @@ pub(crate) fn execute(args: &ArgMatches) -> Result<Outcome> {
             .transpose()
     };
     let profile = || -> Result<Value> {
-        Ok(json!({"repository": repository()?.context("Select a repository")?}))
+        let mut profile = json!({"repository": repository()?.context("Select a repository")?});
+        if let Some(revision) = opts.get_one::<String>("revision") {
+            profile["revision"] = json!(revision);
+        }
+        if opts.get_flag("verification") {
+            profile["verification"] = true.into();
+        }
+        if let Some(tools) = opts.get_many::<String>("tool") {
+            profile["additional_tools"] = json!(tools.collect::<Vec<_>>());
+        }
+        Ok(profile)
     };
     let id = || *opts.get_one::<u64>("job-id").unwrap();
     let preview = || opts.get_one::<String>("preview-id");
@@ -193,10 +217,8 @@ pub(crate) fn execute(args: &ArgMatches) -> Result<Outcome> {
             inventory
         }
         "resolve" => {
-            let mut request = json!({"action":action, "repository":repository()?});
-            if let Some(revision) = opts.get_one::<String>("revision") {
-                request["revision"] = json!(revision);
-            }
+            let mut request = profile()?;
+            request["action"] = action.into();
             request
         }
         "preview" => json!({"action":action, "profile":profile()?,
@@ -221,7 +243,10 @@ pub(crate) fn execute(args: &ArgMatches) -> Result<Outcome> {
                 "tools exec uses the child's standard streams"
             );
             let repo = repository()?.context("Select a repository")?;
-            let environment = resolve(&repo)?;
+            let selection = profile()?;
+            let mut request = selection.clone();
+            request["action"] = "resolve".into();
+            let environment = resolve_request(&repo, request)?;
             let mut argv = opts.get_many::<std::ffi::OsString>("program").unwrap();
             let program = argv.next().unwrap();
             let executable = environment.tools.iter().find(|tool| {
@@ -233,10 +258,24 @@ pub(crate) fn execute(args: &ArgMatches) -> Result<Outcome> {
                         .file_stem()
                         .is_some_and(|file| file.eq_ignore_ascii_case(program))
             });
-            let mut command = executable.map_or_else(
-                || Command::new(program),
-                |tool| Command::new(&tool.executable),
-            );
+            let name = executable
+                .map(|tool| tool.tool.as_str())
+                .or_else(|| {
+                    program
+                        .to_str()
+                        .filter(|name| environment.tools.iter().any(|tool| tool.tool == *name))
+                })
+                .context(
+                    "Program is absent from the resolved environment. Select it with --tool.",
+                )?;
+            if let Some(revision) = selection["revision"].as_str() {
+                let source = environment.provenance(None)?;
+                ensure!(
+                    source["revision"] == revision && source["workingTreeDirty"] == false,
+                    "Execution at --revision requires a clean checkout of that commit"
+                );
+            }
+            let mut command = environment.command(if name == "npm" { "npm.cmd" } else { name })?;
             command.current_dir(repo).args(argv);
             environment.apply(&mut command)?;
             return Ok(Outcome::Process(command.status()?));
@@ -246,25 +285,37 @@ pub(crate) fn execute(args: &ArgMatches) -> Result<Outcome> {
     Ok(Outcome::Report(rpc(request, start)?))
 }
 
+pub(crate) fn local_executable_path(path: &Path) -> bool {
+    #[cfg(windows)]
+    if !matches!(path.components().next(), Some(std::path::Component::Prefix(prefix))
+        if matches!(prefix.kind(), std::path::Prefix::Disk(_) | std::path::Prefix::VerbatimDisk(_)))
+    {
+        return false;
+    }
+    path.is_absolute()
+}
+
 fn executable() -> Result<PathBuf> {
     let name = format!("cirnet-toolchains{}", env::consts::EXE_SUFFIX);
     if let Some(path) = env::var_os("CIRNET_TOOLCHAINS_EXE").map(PathBuf::from) {
         ensure!(
-            path.is_absolute() && path.is_file(),
-            "CIRNET_TOOLCHAINS_EXE must point to an existing absolute executable"
+            local_executable_path(&path) && path.is_file(),
+            "CIRNET_TOOLCHAINS_EXE must point to an existing executable on a local drive"
         );
+        if let Ok(expected) = env::var("CIRNET_TOOLCHAINS_SHA256") {
+            ensure!(
+                crate::build::valid_sha(&expected) && crate::build::sha(&path)? == expected,
+                "Explicit Toolchains client checksum does not match"
+            );
+        }
         return Ok(path);
-    }
-    let nearby = env::current_exe()?.with_file_name(&name);
-    if nearby.is_file() {
-        return Ok(nearby);
     }
     if let Some(root) = env::var_os("CIRNET_TOOLCHAINS_ROOT")
         .map(PathBuf::from)
         .or_else(|| {
             env::var_os("LOCALAPPDATA").map(|path| PathBuf::from(path).join("CIRNETLAB/Toolchains"))
         })
-        .filter(|path| path.is_absolute())
+        .filter(|path| local_executable_path(path))
     {
         let record = root.join("client.json");
         if record.is_file() {
@@ -285,15 +336,7 @@ fn executable() -> Result<PathBuf> {
             return Ok(executable);
         }
     }
-    env::var_os("PATH")
-        .into_iter()
-        .flat_map(|path| env::split_paths(&path).collect::<Vec<_>>())
-        .filter(|dir| dir.is_absolute())
-        .map(|dir| dir.join(&name))
-        .find(|file| file.is_file())
-        .context(
-            "Toolchains client unavailable. Run Toolchains Setup.ps1 or set CIRNET_TOOLCHAINS_EXE.",
-        )
+    bail!("Toolchains client unavailable. Run Toolchains Setup.ps1 or set CIRNET_TOOLCHAINS_EXE.")
 }
 
 fn rpc(request: Value, start: bool) -> Result<Value> {
@@ -361,6 +404,12 @@ pub(crate) struct Environment {
     repository: PathBuf,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     repository_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    revision: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    verification: bool,
+    #[serde(default, skip_serializing_if = "std::collections::BTreeSet::is_empty")]
+    additional_tools: std::collections::BTreeSet<String>,
     inputs: std::collections::BTreeMap<String, String>,
     fingerprint: String,
     tools: Vec<Tool>,
@@ -381,7 +430,16 @@ impl Environment {
             self.path_prepend.iter().all(|path| path.is_absolute()),
             "Toolchains returned a relative PATH entry"
         );
+        crate::process::isolate_git(command);
         command.env("PATH", self.path()?).envs(&self.variables);
+        command
+            .env_remove("CIRNET_TOOLCHAINS_PWSH")
+            .env_remove("CIRNET_TOOLCHAINS_PWSH_SHA256");
+        if let Ok(pwsh) = self.tool("pwsh") {
+            command
+                .env("CIRNET_TOOLCHAINS_PWSH", &pwsh.executable)
+                .env("CIRNET_TOOLCHAINS_PWSH_SHA256", &pwsh.sha256);
+        }
         for name in [
             "NODE_OPTIONS",
             "NODE_PATH",
@@ -467,6 +525,12 @@ impl Environment {
             "--porcelain",
             "--untracked-files=normal",
         ]))?;
+        if let Some(expected) = self.inputs.get("git-head") {
+            ensure!(
+                revision.trim() == expected,
+                "Checkout HEAD changed after resolving Toolchains"
+            );
+        }
         let path = self.path()?;
         Ok(json!({
             "revision": revision.trim(),
@@ -478,16 +542,23 @@ impl Environment {
     }
 }
 
-pub(crate) fn resolve(repository: &Path) -> Result<Environment> {
-    resolve_for(repository, &[])
-}
-
-pub(crate) fn resolve_for(repository: &Path, tools: &[&str]) -> Result<Environment> {
+pub(crate) fn resolve_for(
+    repository: &Path,
+    tools: &[&str],
+    verification: bool,
+) -> Result<Environment> {
     let mut request = json!({"action":"resolve","repository":repository});
     if !tools.is_empty() {
         request["additional_tools"] = json!(tools);
     }
-    let environment: Environment = serde_json::from_value(rpc(request, true)?)?;
+    if verification {
+        request["verification"] = true.into();
+    }
+    resolve_request(repository, request)
+}
+
+fn resolve_request(repository: &Path, request: Value) -> Result<Environment> {
+    let environment: Environment = serde_json::from_value(rpc(request.clone(), true)?)?;
     ensure!(
         environment.repository.canonicalize()? == repository.canonicalize()?,
         "Toolchains resolved a different repository"
@@ -506,8 +577,15 @@ pub(crate) fn resolve_for(repository: &Path, tools: &[&str]) -> Result<Environme
             .collect::<Vec<_>>()
             .join(", ")
     );
-    for requested in tools {
-        environment.tool(requested)?;
+    ensure!(
+        request["revision"].as_str() == environment.revision.as_deref()
+            && request["verification"].as_bool().unwrap_or(false) == environment.verification,
+        "Toolchains resolved a different source or workload"
+    );
+    if let Some(tools) = request["additional_tools"].as_array() {
+        for requested in tools.iter().filter_map(Value::as_str) {
+            environment.tool(requested)?;
+        }
     }
     for tool in &environment.tools {
         ensure!(

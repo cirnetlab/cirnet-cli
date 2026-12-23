@@ -429,7 +429,7 @@ pub fn build(workspace: &Workspace, state: &State, args: &ArgMatches) -> Result<
         .into_iter()
         .map(|repo| {
             let dir = workspace.checkout_path(repo)?;
-            let tools = component_tools(args, repo, &dir)?;
+            let tools = component_tools(args, repo, &dir, false)?;
             require_build_checkout(workspace, repo, tools.as_ref())?;
             Ok((repo, dir, tools))
         })
@@ -677,11 +677,11 @@ pub fn verify(workspace: &Workspace, state: &State, args: &ArgMatches) -> Result
             .cloned()
             .or_else(|| default_browser.is_dir().then_some(default_browser));
         let tools = if args.get_flag("managed-tools") {
-            managed_tools(
-                args,
+            Some(crate::toolchains::resolve_for(
                 &candidate.session().join("src/cirnet-remote"),
                 &["node", "git"],
-            )?
+                true,
+            )?)
         } else {
             None
         };
@@ -730,7 +730,7 @@ pub fn verify(workspace: &Workspace, state: &State, args: &ArgMatches) -> Result
             } else {
                 dir.clone()
             };
-            let tools = component_tools(args, *repo, &managed_directory)?;
+            let tools = component_tools(args, *repo, &managed_directory, true)?;
             require_build_checkout(workspace, *repo, tools.as_ref())?;
             Ok((repo, dir, tools))
         })
@@ -883,7 +883,7 @@ fn managed_tools(
     additional: &[&str],
 ) -> Result<Option<crate::toolchains::Environment>> {
     args.get_flag("managed-tools")
-        .then(|| crate::toolchains::resolve_for(repository, additional))
+        .then(|| crate::toolchains::resolve_for(repository, additional, false))
         .transpose()
 }
 
@@ -891,13 +891,16 @@ fn component_tools(
     args: &ArgMatches,
     repo: Repo,
     path: &Path,
+    verification: bool,
 ) -> Result<Option<crate::toolchains::Environment>> {
     let tools: &[&str] = match repo {
         Repo::Interface => &["node", "git", "npm"],
         Repo::Embedded => &["node", "git", "python"],
         _ => &["node", "git", "pwsh", "cargo"],
     };
-    managed_tools(args, path, tools)
+    args.get_flag("managed-tools")
+        .then(|| crate::toolchains::resolve_for(path, tools, verification))
+        .transpose()
 }
 
 fn apply_tools(

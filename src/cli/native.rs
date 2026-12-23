@@ -501,6 +501,13 @@ fn configure_git_bash(command: &mut Command, program: &Path) {
 }
 
 pub(crate) fn powershell_executable() -> Option<PathBuf> {
+    if let Some(path) = env::var_os("CIRNET_TOOLCHAINS_PWSH").map(PathBuf::from) {
+        let checksum = env::var("CIRNET_TOOLCHAINS_PWSH_SHA256").ok()?;
+        return (crate::toolchains::local_executable_path(&path)
+            && crate::build::valid_sha(&checksum)
+            && crate::build::sha(&path).ok()? == checksum)
+            .then_some(path);
+    }
     if cfg!(windows) {
         let roots: Vec<_> = windows_install_roots().collect();
         return roots

@@ -28,7 +28,7 @@ Các ví dụ bên dưới dùng `cnl`. Nếu CLI chưa có trong PATH, dùng `&
 
 ## Công cụ và môi trường
 
-Cài [client Toolchains](https://github.com/cirnetlab/cirnet-toolchains) bằng Setup.ps1. CLI có thể dùng lựa chọn client đã xác minh do Setup lưu. Đặt `CIRNET_TOOLCHAINS_EXE` để chọn client cụ thể đã rà soát. Nếu dùng thư mục gốc tùy chỉnh, truyền cùng đường dẫn qua `CIRNET_TOOLCHAINS_ROOT`. Mở **Công cụ và môi trường** từ trình đơn TUI hoặc dùng các lệnh sau từ bất kỳ thư mục nào.
+Cài [client Toolchains](https://github.com/cirnetlab/cirnet-toolchains) bằng Setup.ps1. CLI có thể dùng lựa chọn client đã xác minh do Setup lưu. Đặt `CIRNET_TOOLCHAINS_EXE` để chọn client cụ thể đã rà soát và `CIRNET_TOOLCHAINS_SHA256` để ghim SHA-256 chữ thường. Nếu dùng thư mục gốc tùy chỉnh, truyền cùng đường dẫn qua `CIRNET_TOOLCHAINS_ROOT`. Mở **Công cụ và môi trường** từ trình đơn TUI hoặc dùng các lệnh sau từ bất kỳ thư mục nào.
 
 | Lệnh | Mục đích |
 | --- | --- |
@@ -41,7 +41,7 @@ Cài [client Toolchains](https://github.com/cirnetlab/cirnet-toolchains) bằng 
 | `cnl tools recover <id> --preview-id <fingerprint>` | Đưa tác vụ bị gián đoạn, thất bại hoặc đã hủy vào hàng đợi sau khi xem trước lại. |
 | `cnl tools exec --repository <checkout> -- cargo --version` | Dùng môi trường đã phân giải cho tiến trình con. |
 
-Các thao tác cài đặt hiển thị bản xem trước khi thiếu `--preview-id`. Chỉ thêm `--allow-installer` sau khi rà soát kế hoạch yêu cầu quyền này. Lệnh `build` và `verify` hiện có nhận `--managed-tools` để kích hoạt Toolchains cho tiến trình con của từng quy trình. Lệnh được quản lý phân giải công cụ build và công cụ cấp phát artifact trước khi thực thi. Tiến trình con dùng đường dẫn tệp thực thi đã phân giải và PATH gồm các thư mục đã chọn cùng thư mục hệ thống Windows. Build và xác minh được quản lý trả đường dẫn bằng chứng về công cụ đã phân giải và nguồn hoặc candidate. Build hệ thống native vẫn dùng lựa chọn candidate của Remote và gói NHSPICE đã rà soát. Phép kiểm RTL vẫn cần bộ FPGA đã ghim.
+Dùng cùng các tùy chọn `--revision`, `--verification` và `--tool` cho bản xem trước và lúc gửi tác vụ. Có thể lặp `--tool`, ví dụ `--tool node --tool git --tool pwsh` để chuẩn bị công cụ phụ trợ cho bản build Rust được quản lý. Các thao tác cài đặt hiển thị bản xem trước khi thiếu `--preview-id`. Chỉ thêm `--allow-installer` sau khi rà soát kế hoạch yêu cầu quyền này. Tác vụ `blocked` ghi lại các điều kiện còn thiếu sau khi chạy những bước độc lập. `tools exec` dùng công cụ đã phân giải. Khi chọn commit chính xác, checkout phải sạch và đang ở commit đó. Lệnh `build` và `verify` hiện có nhận `--managed-tools` để kích hoạt Toolchains cho tiến trình con của từng quy trình. Lệnh được quản lý phân giải công cụ build và công cụ cấp phát artifact trước khi thực thi. Tiến trình con dùng đường dẫn tệp thực thi đã phân giải và PATH gồm các thư mục đã chọn cùng thư mục hệ thống Windows. Build và xác minh được quản lý trả đường dẫn bằng chứng về công cụ đã phân giải và nguồn hoặc candidate. Build hệ thống native vẫn dùng lựa chọn candidate của Remote và gói NHSPICE đã rà soát. Phép kiểm RTL vẫn cần bộ FPGA đã ghim.
 
 ## Tùy chọn toàn cục
 

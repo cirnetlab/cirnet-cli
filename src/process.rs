@@ -152,6 +152,11 @@ pub(crate) fn isolate_git(command: &mut Command) {
     ] {
         command.env_remove(name);
     }
+    #[cfg(windows)]
+    command
+        .env("GIT_CONFIG_COUNT", "1")
+        .env("GIT_CONFIG_KEY_0", "core.longpaths")
+        .env("GIT_CONFIG_VALUE_0", "true");
 }
 
 pub fn capture(command: &mut Command) -> Result<String> {

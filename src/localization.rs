@@ -221,6 +221,14 @@ pub(crate) fn option(id: &str) -> Option<Localized> {
         ],
         "repository" => ["Repository directory", "Thư mục kho mã nguồn"],
         "revision" => ["Exact local Git commit", "Commit Git cục bộ chính xác"],
+        "verification" => [
+            "Select the verification workload",
+            "Chọn môi trường cho tác vụ kiểm chứng",
+        ],
+        "tool" => [
+            "Require an additional Toolchains tool",
+            "Yêu cầu thêm công cụ do Toolchains quản lý",
+        ],
         "managed-tools" => [
             "Resolve development tools through Toolchains",
             "Phân giải công cụ qua Toolchains",

@@ -4,6 +4,8 @@
 
 ## Unreleased
 
+- Share revision, workload and auxiliary tool selection across Toolchains preview, provisioning and execution. Use the checksum-verified installed client and restrict managed execution to resolved programs.
+
 - Resolve managed allocator, candidate and build tools before launch. Use the verified npm entry point and enforce the selected environment for child processes.
 
 ### Added

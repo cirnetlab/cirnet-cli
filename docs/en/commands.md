@@ -28,7 +28,7 @@ The rest of this reference uses `cnl`. If it is not on PATH, call the executable
 
 ## Tools & Environments
 
-Install the [Toolchains client](https://github.com/cirnetlab/cirnet-toolchains) with Setup.ps1. The CLI can use the verified client selection saved by Setup. Set `CIRNET_TOOLCHAINS_EXE` to select a specific reviewed client. If you set a custom root, pass the same path in `CIRNET_TOOLCHAINS_ROOT`. Open **Tools & Environments** from the TUI menu or use these commands from any directory.
+Install the [Toolchains client](https://github.com/cirnetlab/cirnet-toolchains) with Setup.ps1. The CLI can use the verified client selection saved by Setup. Set `CIRNET_TOOLCHAINS_EXE` to select a specific reviewed client and `CIRNET_TOOLCHAINS_SHA256` to pin its lowercase SHA-256. If you set a custom root, pass the same path in `CIRNET_TOOLCHAINS_ROOT`. Open **Tools & Environments** from the TUI menu or use these commands from any directory.
 
 | Command | Purpose |
 | --- | --- |
@@ -41,7 +41,7 @@ Install the [Toolchains client](https://github.com/cirnetlab/cirnet-toolchains) 
 | `cnl tools recover <id> --preview-id <fingerprint>` | Queue a recovery from an interrupted, failed or cancelled job after a fresh preview. |
 | `cnl tools exec --repository <checkout> -- cargo --version` | Use the resolved environment for a child process. |
 
-Installation actions without `--preview-id` show the preview. Apply `--allow-installer` only after reviewing a plan that requests it. Existing `build` and `verify` commands accept `--managed-tools` to activate Toolchains for their owner-specific child processes. Managed commands resolve build tools and allocator helpers before executing them. They use the resolved executable paths and a child PATH containing the resolved directories and Windows system directories. Successful managed builds and verification commands return toolchain evidence paths, with resolved tool identities and source or candidate provenance. The native system build still uses Remote's candidate selection and the reviewed NHSPICE package. Supply the pinned FPGA bundle for RTL as usual.
+Use the same `--revision`, `--verification` and repeatable `--tool` options for preview and submission. For example, add `--tool node --tool git --tool pwsh` to prepare the auxiliary tools used by a managed Rust component build. Installation actions without `--preview-id` show the preview. Apply `--allow-installer` only after reviewing a plan that requests it. A `blocked` job records the remaining prerequisites after running its independent steps. `tools exec` accepts a resolved tool, and an exact revision requires a clean checkout of that commit. Existing `build` and `verify` commands accept `--managed-tools` to activate Toolchains for their owner-specific child processes. Managed commands resolve build tools and allocator helpers before executing them. They use the resolved executable paths and a child PATH containing the resolved directories and Windows system directories. Successful managed builds and verification commands return toolchain evidence paths, with resolved tool identities and source or candidate provenance. The native system build still uses Remote's candidate selection and the reviewed NHSPICE package. Supply the pinned FPGA bundle for RTL as usual.
 
 ## Global options
 
