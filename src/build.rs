@@ -320,8 +320,10 @@ pub fn build(workspace: &Workspace, state: &State, args: &ArgMatches) -> Result<
             .get_one::<String>("nhspice-manifest-sha256")
             .context("Missing NHSPICE manifest SHA-256")?;
         let remote = workspace.require(Repo::Remote)?;
+        let tools = managed_tools(args, &remote)?;
         let mut allocator = Command::new("node");
         in_build_directory(&mut allocator, &remote);
+        apply_tools(tools.as_ref(), &mut allocator)?;
         let parent = capture(
             allocator
                 .arg(storage_allocator(workspace)?)
@@ -335,7 +337,9 @@ pub fn build(workspace: &Workspace, state: &State, args: &ArgMatches) -> Result<
             .arg(remote.join("scripts/native-source-selection.mjs"))
             .arg("lock")
             .arg(&selection);
-        run(in_build_directory(&mut select, &remote))?;
+        in_build_directory(&mut select, &remote);
+        apply_tools(tools.as_ref(), &mut select)?;
+        run(&mut select)?;
         let driver = output.join("build.ps1");
         fs::write(&driver, include_str!("../scripts/windows-build.ps1"))?;
         let mut command = powershell();
@@ -357,6 +361,7 @@ pub fn build(workspace: &Workspace, state: &State, args: &ArgMatches) -> Result<
         in_build_directory(&mut command, &remote);
         command.env_remove("CIRNET_ARTIFACTS_DIR");
         command.env_remove("NETCIRCUIT_ARTIFACTS_DIR");
+        apply_tools(tools.as_ref(), &mut command)?;
         run(&mut command)?;
         let mut receipts = Vec::new();
         for entry in fs::read_dir(&output)? {
@@ -407,11 +412,19 @@ pub fn build(workspace: &Workspace, state: &State, args: &ArgMatches) -> Result<
                     let job = crate::process::ProcessJob::named(session)?;
                     let owner = crate::runtime::Process::identify(std::process::id())?;
                     let _web = lock_web(&dir, &owner, session)?;
-                    prepare_web(&dir, build, args.get_flag("offline"), &job, &logs, &|| {
-                        false
-                    })?;
+                    let tools = managed_tools(args, &dir)?;
+                    prepare_web(
+                        &dir,
+                        build,
+                        args.get_flag("offline"),
+                        &job,
+                        &logs,
+                        tools.as_ref(),
+                        &|| false,
+                    )?;
                     let mut npm = Command::new("npm.cmd");
                     npm.args(["run", "build"]).current_dir(&dir);
+                    apply_tools(tools.as_ref(), &mut npm)?;
                     npm.env(
                         "CIRNET_ARTIFACT_PATHS_MODULE",
                         storage_allocator(workspace)?,
@@ -422,7 +435,14 @@ pub fn build(workspace: &Workspace, state: &State, args: &ArgMatches) -> Result<
                 }
             }
             Repo::Embedded => rtl(workspace, &dir, chosen.as_ref().unwrap(), args, &output)?,
-            _ => cargo(workspace, &dir, &output, "build", args.get_flag("offline"))?,
+            _ => cargo(
+                workspace,
+                &dir,
+                &output,
+                "build",
+                args.get_flag("offline"),
+                managed_tools(args, &dir)?.as_ref(),
+            )?,
         }
         outputs.push(output);
     }
@@ -574,6 +594,12 @@ pub fn verify(workspace: &Workspace, state: &State, args: &ArgMatches) -> Result
         if let Some(cache) = &browser {
             command.arg(canonical(cache)?);
         }
+        if args.get_flag("managed-tools") {
+            apply_tools(
+                managed_tools(args, &workspace.require(Repo::Remote)?)?.as_ref(),
+                &mut command,
+            )?;
+        }
         run(&mut command)?;
         return Ok(
             json!({"state":"verified","receipt":candidate.receipt,"browser":browser.is_some()}),
@@ -614,9 +640,17 @@ pub fn verify(workspace: &Workspace, state: &State, args: &ArgMatches) -> Result
                         "CIRNET_CONTRACTS_ARTIFACT_MANIFEST",
                         build.session().join("interface-input.json"),
                     );
+                apply_tools(managed_tools(args, &dir)?.as_ref(), &mut npm)?;
                 run(with_candidate_artifacts(&mut npm, &build)?)?;
             }
-            _ => cargo(workspace, &dir, &output, "test", false)?,
+            _ => cargo(
+                workspace,
+                &dir,
+                &output,
+                "test",
+                false,
+                managed_tools(args, &dir)?.as_ref(),
+            )?,
         }
         outputs.push(output);
     }
@@ -631,6 +665,7 @@ fn cargo(
     output: &Path,
     task: &str,
     offline: bool,
+    tools: Option<&crate::toolchains::Environment>,
 ) -> Result<()> {
     let driver = output.join("cargo.ps1");
     fs::write(&driver, include_str!("../scripts/windows-build.ps1"))?;
@@ -660,7 +695,27 @@ fn cargo(
     if offline {
         command.arg("-Offline");
     }
+    apply_tools(tools, &mut command)?;
     run(&mut command)
+}
+
+fn managed_tools(
+    args: &ArgMatches,
+    repository: &Path,
+) -> Result<Option<crate::toolchains::Environment>> {
+    args.get_flag("managed-tools")
+        .then(|| crate::toolchains::resolve(repository))
+        .transpose()
+}
+
+fn apply_tools(
+    tools: Option<&crate::toolchains::Environment>,
+    command: &mut Command,
+) -> Result<()> {
+    if let Some(tools) = tools {
+        tools.apply(command)?;
+    }
+    Ok(())
 }
 
 fn in_build_directory<'a>(command: &'a mut Command, directory: &Path) -> &'a mut Command {
@@ -728,6 +783,7 @@ fn rtl(
                 .env_remove(format!("{prefix}_ARTIFACTS_CONTEXT"));
         }
     }
+    apply_tools(managed_tools(args, root)?.as_ref(), &mut command)?;
     run(command
         .current_dir(root)
         .args(["-B", "scripts/check_rtl.py", "--toolchain-root"])

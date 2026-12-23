@@ -219,6 +219,25 @@ pub(crate) fn option(id: &str) -> Option<Localized> {
             "Use cached data without accessing the network",
             "Dùng dữ liệu trong cache mà không truy cập mạng",
         ],
+        "repository" => ["Repository directory", "Thư mục kho mã nguồn"],
+        "managed-tools" => [
+            "Resolve development tools through Toolchains",
+            "Phân giải công cụ qua Toolchains",
+        ],
+        "job-id" => ["Toolchains job ID", "Mã tác vụ Toolchains"],
+        "preview-id" => [
+            "Reviewed Toolchains preview fingerprint",
+            "Mã băm bản xem trước Toolchains đã rà soát",
+        ],
+        "allow-installer" => [
+            "Authorize providers listed in this preview",
+            "Cho phép provider trong bản xem trước này",
+        ],
+        "program" => [
+            "Program and arguments after --",
+            "Chương trình và đối số sau --",
+        ],
+        "operation" => ["Provisioning operation", "Thao tác cấp phát"],
         "fpga-toolchain" => ["Pinned RTL toolchain root", "Thư mục RTL toolchain đã ghim"],
         "browser" => [
             "Install the selected candidate's Chromium",

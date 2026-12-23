@@ -26,6 +26,23 @@ Use Cargo's `--offline` with `build`, `check`, or `test` when the required depen
 
 The rest of this reference uses `cnl`. If it is not on PATH, call the executable with `& $cnl` in PowerShell, using the path reported by Cargo.
 
+## Tools & Environments
+
+Install the [Toolchains client](https://github.com/cirnetlab/cirnet-toolchains), then set `CIRNET_TOOLCHAINS_EXE` to the executable returned by Setup.ps1. If you set a custom root, pass the same path in `CIRNET_TOOLCHAINS_ROOT`. Open **Tools & Environments** from the TUI menu or use these commands from any directory.
+
+| Command | Purpose |
+| --- | --- |
+| `cnl tools start`, `status`, `stop` | Start, inspect or stop the user service. Stop requires an idle service. |
+| `cnl tools profiles`, `inventory`, `diagnose` | List supported profiles, detected tools and client diagnostics. |
+| `cnl tools resolve --repository <checkout>` | Show selected tools, unresolved requirements and the environment fingerprint. |
+| `cnl tools preview --repository <checkout> setup` | Review a setup plan. Use `install`, `update`, `repair` or `verify` for the other operations. |
+| `cnl tools setup --repository <checkout> --preview-id <fingerprint>` | Queue the reviewed plan. Keep the same `--offline` setting as the preview. |
+| `cnl tools jobs`, `job <id>`, `logs <id>`, `cancel <id>` | Inspect and manage background jobs. |
+| `cnl tools recover <id> --preview-id <fingerprint>` | Queue a recovery from an interrupted, failed or cancelled job after a fresh preview. |
+| `cnl tools exec --repository <checkout> -- cargo --version` | Use the resolved environment for a child process. |
+
+Installation actions without `--preview-id` show the preview. Apply `--allow-installer` only after reviewing a plan that requests it. Existing `build` and `verify` commands accept `--managed-tools` to activate Toolchains for their owner-specific child processes. The native system build still uses Remote's candidate selection and the reviewed NHSPICE package. Supply the pinned FPGA bundle for RTL as usual.
+
 ## Global options
 
 | Option | Purpose |

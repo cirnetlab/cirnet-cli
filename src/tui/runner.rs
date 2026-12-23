@@ -191,7 +191,14 @@ impl Runner {
         if let Some(nonce) = &report_nonce {
             command.env("CNL_TUI_REPORT", nonce);
         }
-        let mut worker = Self::spawn(command, !matches!(action, Some("run" | "dev" | "stop")), vi)?;
+        let tool_action = parsed
+            .as_ref()
+            .ok()
+            .and_then(|matches| matches.subcommand_matches("tools"))
+            .and_then(ArgMatches::subcommand_name);
+        let detached_service = matches!(action, Some("run" | "dev" | "stop"))
+            || (action == Some("tools") && tool_action != Some("exec"));
+        let mut worker = Self::spawn(command, !detached_service, vi)?;
         worker.runtime_start = matches!(action, Some("run" | "dev"));
         worker.report_marker =
             report_nonce.map(|nonce| format!("{}{nonce} ", crate::cli::TUI_REPORT_MARKER));

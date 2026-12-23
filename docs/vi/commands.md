@@ -26,6 +26,23 @@ Dùng `--offline` của Cargo với `build`, `check` hoặc `test` khi phụ thu
 
 Các ví dụ bên dưới dùng `cnl`. Nếu CLI chưa có trong PATH, dùng `& $cnl` trong PowerShell với đường dẫn mà Cargo trả về.
 
+## Công cụ và môi trường
+
+Cài [client Toolchains](https://github.com/cirnetlab/cirnet-toolchains), rồi đặt `CIRNET_TOOLCHAINS_EXE` tới tệp thực thi mà Setup.ps1 trả về. Nếu dùng thư mục gốc tùy chỉnh, truyền cùng đường dẫn qua `CIRNET_TOOLCHAINS_ROOT`. Mở **Công cụ và môi trường** từ trình đơn TUI hoặc dùng các lệnh sau từ bất kỳ thư mục nào.
+
+| Lệnh | Mục đích |
+| --- | --- |
+| `cnl tools start`, `status`, `stop` | Khởi động, xem trạng thái hoặc dừng dịch vụ người dùng. Chỉ dừng khi dịch vụ đang rảnh. |
+| `cnl tools profiles`, `inventory`, `diagnose` | Liệt kê hồ sơ được hỗ trợ, công cụ đã phát hiện và thông tin chẩn đoán client. |
+| `cnl tools resolve --repository <checkout>` | Xem công cụ đã chọn, yêu cầu còn thiếu và mã băm môi trường. |
+| `cnl tools preview --repository <checkout> setup` | Xem kế hoạch thiết lập. Dùng `install`, `update`, `repair` hoặc `verify` cho thao tác tương ứng. |
+| `cnl tools setup --repository <checkout> --preview-id <fingerprint>` | Đưa kế hoạch đã rà soát vào hàng đợi. Dùng cùng thiết lập `--offline` với bản xem trước. |
+| `cnl tools jobs`, `job <id>`, `logs <id>`, `cancel <id>` | Xem và quản lý tác vụ nền. |
+| `cnl tools recover <id> --preview-id <fingerprint>` | Đưa tác vụ bị gián đoạn, thất bại hoặc đã hủy vào hàng đợi sau khi xem trước lại. |
+| `cnl tools exec --repository <checkout> -- cargo --version` | Dùng môi trường đã phân giải cho tiến trình con. |
+
+Các thao tác cài đặt hiển thị bản xem trước khi thiếu `--preview-id`. Chỉ thêm `--allow-installer` sau khi rà soát kế hoạch yêu cầu quyền này. Lệnh `build` và `verify` hiện có nhận `--managed-tools` để kích hoạt Toolchains cho tiến trình con của từng quy trình. Build hệ thống native vẫn dùng lựa chọn candidate của Remote và gói NHSPICE đã rà soát. Phép kiểm RTL vẫn cần bộ FPGA đã ghim.
+
 ## Tùy chọn toàn cục
 
 | Tùy chọn | Công dụng |

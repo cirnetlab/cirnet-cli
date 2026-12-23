@@ -11,6 +11,12 @@ pub(crate) struct Entry {
 
 pub(crate) const ENTRIES: &[Entry] = &[
     Entry {
+        label: crate::toolchains::LABEL,
+        detail: crate::toolchains::DETAIL,
+        command: "tools",
+        recommendation: Some("inventory"),
+    },
+    Entry {
         label: localization::MENU_DOCTOR_LABEL,
         detail: localization::MENU_DOCTOR_DETAIL,
         command: "doctor",
@@ -126,6 +132,11 @@ fn localize_command(mut command: clap::Command, parent: &str, vi: bool) -> clap:
     }
     .or_else(|| crate::repositories::description(parent, name))
     .map(|value| text(value, vi))
+    .or_else(|| {
+        (parent == "tools")
+            .then(|| crate::toolchains::description(name, vi))
+            .flatten()
+    })
     .or_else(|| detail(name, vi));
     let description =
         description.unwrap_or_else(|| panic!("missing command description for {name}"));

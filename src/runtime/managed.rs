@@ -387,7 +387,15 @@ fn start_services(
             manifest_sha256: instance.digest.clone(),
             receipt: launch.receipt.clone(),
         };
-        build::prepare_web(web, &candidate, false, job, &instance.log_dir, cancelled)?;
+        build::prepare_web(
+            web,
+            &candidate,
+            false,
+            job,
+            &instance.log_dir,
+            None,
+            cancelled,
+        )?;
     }
     if cancelled() {
         bail!("CNL runtime startup was cancelled");

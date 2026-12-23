@@ -81,12 +81,13 @@ pub(crate) fn prepare_web(
     offline: bool,
     job: &ProcessJob,
     logs: &Path,
+    tools: Option<&crate::toolchains::Environment>,
     cancelled: &impl Fn() -> bool,
 ) -> Result<()> {
     let inputs = candidate.session().join("interface-input.json");
     let selected = trusted_web_inputs(candidate, &inputs)?;
     let previous = checked_web_inputs(web)?;
-    let fingerprint = fingerprint(web, &selected)?;
+    let fingerprint = fingerprint(web, &selected, tools)?;
     let bootstrap = bootstrap_fingerprint(web)?;
     let dependencies = web.join("node_modules");
     let prior_stamp = if dependencies.try_exists()? {
@@ -139,6 +140,7 @@ pub(crate) fn prepare_web(
                 .arg(web.join("scripts/bootstrap-contracts.mjs"))
                 .arg("--manifest")
                 .arg(&inputs);
+            apply_tools(tools, &mut bootstrap)?;
             checked_job(
                 job,
                 with_candidate_artifacts(&mut bootstrap, candidate)?,
@@ -176,10 +178,11 @@ pub(crate) fn prepare_web(
         if offline {
             npm.env("npm_config_offline", "true");
         }
+        apply_tools(tools, &mut npm)?;
         install_npm(job, &npm, logs, cancelled)?;
         if crate::build::sha(&stage.join("package-lock.json"))?
             != crate::build::sha(&web.join("package-lock.json"))?
-            || self::fingerprint(web, &selected)? != fingerprint
+            || self::fingerprint(web, &selected, tools)? != fingerprint
             || bootstrap_fingerprint(web)? != bootstrap
         {
             bail!("Interface installation inputs changed during npm ci. Retry with stable inputs.");
@@ -296,17 +299,23 @@ fn recover(web: &Path) -> Result<()> {
     Ok(())
 }
 
-fn fingerprint(web: &Path, selected: &Value) -> Result<String> {
-    let runtime = installation_metadata(Command::new("node").args(["-p",
+fn fingerprint(
+    web: &Path,
+    selected: &Value,
+    tools: Option<&crate::toolchains::Environment>,
+) -> Result<String> {
+    let mut node = Command::new("node");
+    apply_tools(tools, &mut node)?;
+    let runtime = installation_metadata(node.args(["-p",
         "JSON.stringify([process.execPath,process.version,process.platform,process.arch,process.versions.modules])"])
         .current_dir(web))?;
-    let npm = installation_metadata(Command::new("npm.cmd").arg("--version").current_dir(web))?;
+    let mut npm = Command::new("npm.cmd");
+    apply_tools(tools, &mut npm)?;
+    let npm = installation_metadata(npm.arg("--version").current_dir(web))?;
     // Include effective npm configuration without persisting its contents.
-    let config = installation_metadata(
-        Command::new("npm.cmd")
-            .args(["config", "list", "--json"])
-            .current_dir(web),
-    )?;
+    let mut config = Command::new("npm.cmd");
+    apply_tools(tools, &mut config)?;
+    let config = installation_metadata(config.args(["config", "list", "--json"]).current_dir(web))?;
     let fields = json!([
         1,
         runtime,

@@ -5,5 +5,6 @@ pub(crate) mod localization;
 mod process;
 mod repositories;
 pub mod runtime;
+mod toolchains;
 mod tui;
 pub mod workspace;

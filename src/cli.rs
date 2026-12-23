@@ -99,6 +99,7 @@ pub(crate) fn app_for(vi: bool) -> Command {
                 ]),
                 Command::new("setup").args([flag("browser"), path("receipt"), flag("dry-run")]),
                 repositories::command(),
+                crate::toolchains::command(),
                 Command::new("build")
                     .group(ArgGroup::new("scope").args(["all", "repo"]).required(true))
                     .args([
@@ -130,6 +131,7 @@ pub(crate) fn app_for(vi: bool) -> Command {
                             .required_unless_present_any(["repo", "dry-run", "reuse-candidate"])
                             .conflicts_with_all(["repo", "reuse-candidate"]),
                         flag("offline"),
+                        flag("managed-tools"),
                         flag("dry-run"),
                         path("receipt"),
                         path("fpga-toolchain"),
@@ -153,6 +155,7 @@ pub(crate) fn app_for(vi: bool) -> Command {
                     path("receipt"),
                     selected(),
                     path("browser-cache"),
+                    flag("managed-tools"),
                     path("fpga-toolchain"),
                     flag("dry-run"),
                 ]),
@@ -185,6 +188,16 @@ pub fn run() -> Result<()> {
     };
     if let Some((name, args)) = matches.subcommand() {
         match name {
+            "tools" => {
+                return match crate::toolchains::execute(args)? {
+                    crate::toolchains::Outcome::Report(value) => {
+                        display(value, matches.get_flag("json"), vi)
+                    }
+                    crate::toolchains::Outcome::Process(status) => {
+                        std::process::exit(status.code().unwrap_or(1))
+                    }
+                };
+            }
             "completion" => return tui::completion::emit(args),
             "__complete" => return tui::completion::query(args),
             "shell" => {

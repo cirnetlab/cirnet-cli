@@ -4,6 +4,10 @@
 
 ## Unreleased
 
+### Added
+
+- Add Tools & Environments to the TUI and the versioned `cnl tools` client. Allow build and verification commands to opt into resolved Toolchains environments.
+
 ### Changed
 
 - Use the reviewed NHSPICE package for fresh Windows system builds and align the required checkouts with Remote's source selection.
