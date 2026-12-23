@@ -254,6 +254,22 @@ pub(crate) fn option(id: &str) -> Option<Localized> {
             "Reviewed Toolchains preview fingerprint",
             "Mã băm bản xem trước Toolchains đã rà soát",
         ],
+        "section" => [
+            "Choose which workspace details to show",
+            "Chọn phần chi tiết workspace cần xem",
+        ],
+        "offset" => [
+            "Start at the returned workspace page offset",
+            "Bắt đầu ở vị trí trang workspace được trả về",
+        ],
+        "review-id" => [
+            "Require the same workspace preview fingerprint",
+            "Yêu cầu cùng mã băm bản xem trước workspace",
+        ],
+        "after" => [
+            "List jobs after the returned job ID",
+            "Liệt kê tác vụ sau mã được trả về",
+        ],
         "allow-installer" => [
             "Authorize providers listed in this preview",
             "Cho phép provider trong bản xem trước này",

@@ -4,6 +4,9 @@
 
 ## Unreleased
 
+- Submit reviewed workspaces through the Toolchains service, page previews, and reconnect to their jobs by fingerprint.
+- Declare CLI tool requirements in the repository Toolchains manifest.
+
 - Isolate parallel Repository Manager test fixtures when Windows returns the same clock tick.
 
 - Add workspace previews and provisioning, tier inventory, storage selection, and verified execution for npm tools and pip to the shared CLI and TUI command catalog.

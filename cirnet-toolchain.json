@@ -1,0 +1,10 @@
+{
+  "schema": 1,
+  "tools": {
+    "cmake": {},
+    "git": {},
+    "node": { "minimum": "26.0" },
+    "npm": {},
+    "pwsh": { "minimum": "7.4" }
+  }
+}

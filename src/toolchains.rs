@@ -76,7 +76,26 @@ pub(crate) fn command() -> clap::Command {
             )
             .arg(repo().action(ArgAction::Append))
             .arg(offline())
-            .arg(fingerprint()),
+            .arg(fingerprint().conflicts_with("section"))
+            .arg(Arg::new("section").long("section").value_parser([
+                "repositories",
+                "skipped",
+                "tool_groups",
+            ]))
+            .arg(
+                Arg::new("offset")
+                    .long("offset")
+                    .requires("section")
+                    .value_parser(value_parser!(usize)),
+            )
+            .arg(Arg::new("review-id").long("review-id").requires("section")),
+        Cli::new("workspace-jobs")
+            .arg(fingerprint().required(true))
+            .arg(
+                Arg::new("after")
+                    .long("after")
+                    .value_parser(value_parser!(u64)),
+            ),
         Cli::new("diagnose").arg(repo()),
         Cli::new("resolve")
             .arg(repo().required(true))
@@ -154,6 +173,10 @@ pub(crate) fn description(name: &str, vi: bool) -> Option<&'static str> {
         "workspace" => [
             "Preview or provision CIRNETLAB checkouts",
             "Xem trước hoặc cấp phát cho các checkout CIRNETLAB",
+        ],
+        "workspace-jobs" => [
+            "Find jobs for a reviewed workspace",
+            "Tìm tác vụ của workspace đã rà soát",
         ],
         "diagnose" => [
             "Inspect tool discovery and service configuration",
@@ -238,6 +261,16 @@ pub(crate) fn execute(args: &ArgMatches) -> Result<Outcome> {
             json!({"action":"storage", "development_root":opts.get_one::<PathBuf>("development-root"),"testing_root":opts.get_one::<PathBuf>("testing-root")})
         }
         "workspace" => return Ok(Outcome::Report(workspace_setup(opts)?)),
+        "workspace-jobs" => {
+            return Ok(Outcome::Report(rpc(
+                json!({
+                    "action":"workspace_jobs",
+                    "fingerprint": opts.get_one::<String>("preview-id"),
+                    "after": opts.get_one::<u64>("after").copied().unwrap_or_default(),
+                }),
+                true,
+            )?));
+        }
         "inventory" if opts.try_get_one::<String>("tier").ok().flatten().is_some() => {
             json!({"action":"tier_inventory", "tier":opts.get_one::<String>("tier")})
         }
@@ -345,85 +378,24 @@ fn workspace_setup(opts: &ArgMatches) -> Result<Value> {
         .flatten()
         .collect::<Vec<_>>();
     let offline = opts.get_flag("offline");
-    let approved = rpc(
-        json!({"action":"workspace", "root":root,"repositories":selected,"preview":true,"offline":offline}),
-        true,
-    )?;
-    let Some(fingerprint) = opts.get_one::<String>("preview-id") else {
-        return Ok(approved);
-    };
-    ensure!(
-        approved["fingerprint"] == fingerprint.as_str(),
-        "Workspace preview changed. Review a fresh preview."
-    );
-    let entries = approved["repositories"]
-        .as_array()
-        .context("Missing workspace repositories")?;
-    let mut results = Vec::new();
-    for entry in entries {
-        let repository = &entry["repository"];
-        let reviewed = &entry["preview"];
-        let result = (|| -> Result<Value> {
-            ensure!(
-                reviewed.is_object(),
-                "{}",
-                entry["error"]
-                    .as_str()
-                    .unwrap_or("Repository preview unavailable")
-            );
-            let profile =
-                json!({"repository":repository,"additional_tools":entry["additional_tools"]});
-            let current = rpc(
-                json!({"action":"preview","profile":profile,"operation":"setup","offline":offline}),
-                true,
-            )?;
-            ensure!(
-                current["environment"]["inputs"] == reviewed["environment"]["inputs"]
-                    && current["environment"]["repository_id"]
-                        == reviewed["environment"]["repository_id"],
-                "Repository inputs changed. Review a new workspace preview."
-            );
-            let steps = current["steps"]
-                .as_array()
-                .context("Missing repository steps")?;
-            let prior = reviewed["steps"]
-                .as_array()
-                .context("Missing reviewed steps")?;
-            ensure!(
-                steps.len() == prior.len()
-                    && steps.iter().zip(prior).all(|(step, old)| {
-                        step == old
-                            || step["tool"] == old["tool"]
-                                && step["requirement"] == old["requirement"]
-                                && step["disposition"] == "reuse"
-                    }),
-                "Provisioning changed. Review a new workspace preview."
-            );
-            let mut job = rpc(
-                json!({"action":"submit","profile":profile,"operation":"setup","offline":offline,"preview":current["fingerprint"]}),
-                true,
-            )?;
-            let id = job["id"].as_u64().context("Missing provisioning job ID")?;
-            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2700);
-            while matches!(
-                job["phase"].as_str(),
-                Some("queued" | "running" | "cancelling")
-            ) {
-                ensure!(
-                    std::time::Instant::now() < deadline,
-                    "Job {id} is still running. Use tools job to reconnect."
-                );
-                std::thread::sleep(std::time::Duration::from_secs(1));
-                job = rpc(json!({"action":"job","id":id}), true)?;
-            }
-            Ok(job)
-        })();
-        results.push(match result {
-            Ok(job) => json!({"repository":repository,"job":job}),
-            Err(error) => json!({"repository":repository,"error":format!("{error:#}")}),
+    let mut request = json!({"root":root,"repositories":selected,"offline":offline});
+    if let Some(fingerprint) = opts.get_one::<String>("preview-id") {
+        request["action"] = "workspace_submit".into();
+        request["preview"] = json!(fingerprint);
+        return rpc(request, true).with_context(|| {
+            format!("Workspace submission could not be confirmed. Run cnl tools workspace-jobs --preview-id {fingerprint} to check for queued jobs.")
         });
     }
-    Ok(json!({"fingerprint":fingerprint,"repositories":results}))
+    request["action"] = "workspace".into();
+    request["preview"] = true.into();
+    if let Some(section) = opts.get_one::<String>("section") {
+        request["page"] = json!({
+            "section": section,
+            "offset": opts.get_one::<usize>("offset").copied().unwrap_or_default(),
+            "fingerprint": opts.get_one::<String>("review-id"),
+        });
+    }
+    rpc(request, true)
 }
 
 fn executable() -> Result<PathBuf> {
