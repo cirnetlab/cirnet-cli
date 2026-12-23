@@ -3,6 +3,7 @@ use std::{
     fs,
     path::{Path, PathBuf},
     process::{Command, Output},
+    sync::atomic::{AtomicU64, Ordering},
     time::{SystemTime, UNIX_EPOCH},
 };
 
@@ -18,7 +19,26 @@ impl Fixture {
             .duration_since(UNIX_EPOCH)
             .unwrap()
             .as_nanos();
-        let root = std::env::temp_dir().join(format!("cnl-manager-{}-{id}", std::process::id()));
+        Self::at_tick(id)
+    }
+
+    fn at_tick(tick: u128) -> Self {
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        let root = loop {
+            let sequence = NEXT.fetch_add(1, Ordering::Relaxed);
+            let path = std::env::temp_dir().join(format!(
+                "cnl-manager-{}-{tick}-{sequence}",
+                std::process::id()
+            ));
+            match fs::create_dir(&path) {
+                Ok(()) => break path,
+                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                Err(error) => panic!(
+                    "Create isolated Repository Manager fixture at {}: {error}",
+                    path.display()
+                ),
+            }
+        };
         let workspace = root.join("workspace");
         let state = root.join("state");
         fs::create_dir_all(&workspace).unwrap();
@@ -37,7 +57,20 @@ impl Fixture {
     }
 
     fn git(&self, path: &Path, args: &[&str]) -> String {
-        let output = Command::new("git")
+        let mut command = Command::new("git");
+        for (key, _) in std::env::vars_os().filter(|(key, _)| {
+            key.to_string_lossy()
+                .to_ascii_uppercase()
+                .starts_with("GIT_")
+        }) {
+            command.env_remove(key);
+        }
+        let output = command
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .env(
+                "GIT_CONFIG_GLOBAL",
+                if cfg!(windows) { "NUL" } else { "/dev/null" },
+            )
             .arg("-C")
             .arg(path)
             .args([
@@ -117,7 +150,21 @@ impl Drop for Fixture {
 }
 
 fn same_path(path: &Path, value: &Value) -> bool {
-    fs::canonicalize(path).unwrap() == fs::canonicalize(value.as_str().unwrap()).unwrap()
+    let canonical = |path: &Path| {
+        fs::canonicalize(path)
+            .unwrap_or_else(|error| panic!("Canonicalize {}: {error}", path.display()))
+    };
+    canonical(path) == canonical(Path::new(value.as_str().unwrap()))
+}
+
+#[test]
+fn fixtures_with_the_same_clock_tick_are_isolated() {
+    let first = Fixture::at_tick(51310081236);
+    let second = Fixture::at_tick(51310081236);
+    let checkout = second.init("local");
+    assert_ne!(first.root, second.root);
+    drop(first);
+    assert!(checkout.join(".git").is_dir());
 }
 
 #[test]

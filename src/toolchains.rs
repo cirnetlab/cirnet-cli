@@ -477,7 +477,9 @@ fn rpc(request: Value, start: bool) -> Result<Value> {
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
-    if start {
+    if matches!(request["action"].as_str(), Some("workspace" | "preview")) {
+        command.arg("--local-preview");
+    } else if start {
         command.arg("--start");
     }
     #[cfg(windows)]
