@@ -280,7 +280,7 @@ fn supervise(invocation: &Path) -> Result<()> {
     let web_lease = launch
         .web
         .as_deref()
-        .map(|web| build::lock_web(web, &owner.owner, &owner.session))
+        .map(|web| build::lock_web(web, &owner.owner, &owner.session, None))
         .transpose();
     let cancelled =
         || handshake.load(Ordering::Acquire) == 2 || system_shutdown.load(Ordering::Acquire) != 0;

@@ -10,12 +10,13 @@ param(
     [Parameter(Mandatory,ParameterSetName='Component')][ValidateSet('build','test')][string] $CargoOperation,
     [Parameter(ParameterSetName='Component')][string] $ArtifactAllocator,
     [Parameter(ParameterSetName='Component')][string] $ManagedCargo,
+    [Parameter(ParameterSetName='Component')][string] $ManagedNode,
     [switch] $Offline
 )
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
 if ($ManagedCargo) {
-    foreach ($tool in $ManagedCargo, $env:RUSTC) {
+    foreach ($tool in $ManagedCargo, $ManagedNode, $env:RUSTC) {
         if (!$tool -or ![IO.Path]::IsPathFullyQualified($tool) -or ![IO.File]::Exists($tool)) {
             throw 'The resolved Cargo and rustc must be existing absolute executables.'
         }
@@ -44,6 +45,7 @@ if ($PSCmdlet.ParameterSetName -eq 'System') {
         Pop-Location
     }
 } else {
+    $node = if ($ManagedNode) { $ManagedNode } else { 'node' }
     Push-Location -LiteralPath $Component
     $previousTarget = $env:CARGO_TARGET_DIR
     $previousOffline = $env:CARGO_NET_OFFLINE
@@ -59,18 +61,18 @@ if ($PSCmdlet.ParameterSetName -eq 'System') {
             }
             if ($env:CARGO_TARGET_DIR) {
                 if ($null -ne $env:CIRNET_LOCAL_STORAGE_ROOT) {
-                    $owned = (node $ArtifactAllocator --session-info | ConvertFrom-Json).directory
+                    $owned = (& $node $ArtifactAllocator --session-info | ConvertFrom-Json).directory
                     $relative = [IO.Path]::GetRelativePath($owned, $env:CARGO_TARGET_DIR)
                     if ([IO.Path]::IsPathRooted($relative) -or $relative -match '^\.\.(?:[\\/]|$)') {
                         throw 'CARGO_TARGET_DIR conflicts with the inherited artifact session.'
                     }
                 }
-                $env:CARGO_TARGET_DIR = node $ArtifactAllocator --validate $env:CARGO_TARGET_DIR
+                $env:CARGO_TARGET_DIR = & $node $ArtifactAllocator --validate $env:CARGO_TARGET_DIR
             }
-            else { $env:CARGO_TARGET_DIR = node $ArtifactAllocator cargo }
+            else { $env:CARGO_TARGET_DIR = & $node $ArtifactAllocator cargo }
         }
         if ($null -ne $env:CIRNET_LOCAL_STORAGE_ROOT) {
-            $temp = node $ArtifactAllocator --validate (Join-Path $env:CARGO_TARGET_DIR 'tmp')
+            $temp = & $node $ArtifactAllocator --validate (Join-Path $env:CARGO_TARGET_DIR 'tmp')
             $null = New-Item -ItemType Directory -Path $temp -Force
             $env:TEMP = $env:TMP = $env:TMPDIR = $temp
         }

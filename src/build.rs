@@ -118,6 +118,15 @@ pub fn candidate(
     state: &State,
     receipt: Option<&PathBuf>,
 ) -> Result<Candidate> {
+    candidate_with_tools(workspace, state, receipt, None)
+}
+
+fn candidate_with_tools(
+    workspace: &Workspace,
+    state: &State,
+    receipt: Option<&PathBuf>,
+    tools: Option<&crate::toolchains::Environment>,
+) -> Result<Candidate> {
     let pointer = state.dir.join("candidate.json");
     let (path, digest) = if let Some(receipt) = receipt {
         (receipt.clone(), None)
@@ -143,7 +152,7 @@ pub fn candidate(
             )
         })?
     };
-    read_candidate(workspace, &path, digest.as_deref()).with_context(|| {
+    read_candidate(workspace, &path, digest.as_deref(), tools).with_context(|| {
         format!(
             "{} {} · {} · {} · {}. {}",
             message(localization::RECEIPT_UNUSABLE),
@@ -156,7 +165,12 @@ pub fn candidate(
     })
 }
 
-fn read_candidate(workspace: &Workspace, path: &Path, digest: Option<&str>) -> Result<Candidate> {
+fn read_candidate(
+    workspace: &Workspace,
+    path: &Path,
+    digest: Option<&str>,
+    tools: Option<&crate::toolchains::Environment>,
+) -> Result<Candidate> {
     let path = canonical(path)?;
     let mut candidate: Candidate = serde_json::from_slice(&fs::read(&path)?)?;
     candidate.receipt = path;
@@ -170,8 +184,9 @@ fn read_candidate(workspace: &Workspace, path: &Path, digest: Option<&str>) -> R
     if digest.is_some_and(|expected| expected != candidate.manifest_sha256) {
         bail!("{}", message(localization::RECEIPT_DIGEST));
     }
-    let remote = workspace.require(Repo::Remote)?;
-    let mut verifier = Command::new("node");
+    let remote = require_build_checkout(workspace, Repo::Remote, tools)?;
+    let mut verifier = tool_command(tools, "node")?;
+    apply_tools(tools, &mut verifier)?;
     verifier
         .arg(remote.join("scripts/verify-native-windows.mjs"))
         .arg(&candidate.directory)
@@ -199,44 +214,54 @@ pub fn output_dir(parent: &Path, label: &str) -> Result<PathBuf> {
     Ok(dir)
 }
 
-fn storage_allocator(workspace: &Workspace) -> Result<PathBuf> {
-    Ok(workspace
-        .require(Repo::Contracts)?
+fn storage_allocator(
+    workspace: &Workspace,
+    tools: Option<&crate::toolchains::Environment>,
+) -> Result<PathBuf> {
+    Ok(require_build_checkout(workspace, Repo::Contracts, tools)?
         .join("packages/artifact-paths/cirnet_artifact_paths/artifact-paths.mjs"))
 }
 
-fn development_output(workspace: &Workspace, root: &Path) -> Result<PathBuf> {
-    let mut allocator = Command::new("node");
+fn development_output(
+    workspace: &Workspace,
+    root: &Path,
+    tools: Option<&crate::toolchains::Environment>,
+) -> Result<PathBuf> {
+    let mut allocator = tool_command(tools, "node")?;
+    apply_tools(tools, &mut allocator)?;
     isolate_git(&mut allocator);
     let output = capture(
         allocator
-            .arg(storage_allocator(workspace)?)
+            .arg(storage_allocator(workspace, tools)?)
             .current_dir(root),
     )?;
     Ok(PathBuf::from(output.trim()))
 }
 
-fn validate_inherited_output(workspace: &Workspace, roots: &[PathBuf]) -> Result<()> {
+fn validate_inherited_output(
+    workspace: &Workspace,
+    root: &Path,
+    tools: Option<&crate::toolchains::Environment>,
+) -> Result<()> {
     if ["CIRNET_ARTIFACTS_SESSION", "NETCIRCUIT_ARTIFACTS_SESSION"]
         .iter()
         .all(|name| env::var_os(name).is_none())
     {
-        if !roots.is_empty() && env::var_os("CARGO_TARGET_DIR").is_some() {
+        if env::var_os("CARGO_TARGET_DIR").is_some() {
             bail!("Set CARGO_TARGET_DIR inside an existing owned artifact session");
         }
         return Ok(());
     }
-    let allocator = storage_allocator(workspace)?;
-    for root in roots {
-        let mut command = Command::new("node");
-        isolate_git(&mut command);
-        capture(
-            command
-                .arg(&allocator)
-                .arg("--session-info")
-                .current_dir(root),
-        )?;
-    }
+    let allocator = storage_allocator(workspace, tools)?;
+    let mut command = tool_command(tools, "node")?;
+    apply_tools(tools, &mut command)?;
+    isolate_git(&mut command);
+    capture(
+        command
+            .arg(&allocator)
+            .arg("--session-info")
+            .current_dir(root),
+    )?;
     Ok(())
 }
 
@@ -274,17 +299,31 @@ pub fn build(workspace: &Workspace, state: &State, args: &ArgMatches) -> Result<
             json!({"dryRun":true,"buildOrder":names,"reuseCandidate":reuse,"stateDirectory":state.dir}),
         );
     }
-    let roots = selection
-        .iter()
-        .map(|repo| workspace.require(*repo))
-        .collect::<Result<Vec<_>>>()?;
+    let needs_remote = all
+        || selection
+            .iter()
+            .any(|repo| matches!(repo, Repo::Interface | Repo::Embedded));
+    let remote_tools = if needs_remote && args.get_flag("managed-tools") {
+        managed_tools(
+            args,
+            &workspace.checkout_path(Repo::Remote)?,
+            &["node", "git", "pwsh"],
+        )?
+    } else {
+        None
+    };
     let _lock = state.lock()?;
     let pointer = state.dir.join("candidate.json");
     if all {
         validate_candidate_replacement(&pointer, workspace, state)?;
     }
     if reuse {
-        let selected = candidate(workspace, state, args.get_one("receipt"))?;
+        let selected = candidate_with_tools(
+            workspace,
+            state,
+            args.get_one("receipt"),
+            remote_tools.as_ref(),
+        )?;
         let evidence = canonical(
             args.get_one::<PathBuf>("verification-evidence")
                 .context("Missing verification evidence")?,
@@ -292,8 +331,9 @@ pub fn build(workspace: &Workspace, state: &State, args: &ArgMatches) -> Result<
         let evidence_sha = args
             .get_one::<String>("verification-sha256")
             .context("Missing verification SHA-256")?;
-        let remote = workspace.require(Repo::Remote)?;
-        let mut check = Command::new("node");
+        let remote = require_build_checkout(workspace, Repo::Remote, remote_tools.as_ref())?;
+        let mut check = tool_command(remote_tools.as_ref(), "node")?;
+        apply_tools(remote_tools.as_ref(), &mut check)?;
         capture(
             in_build_directory(&mut check, &remote)
                 .arg(remote.join("scripts/native-source-selection.mjs"))
@@ -319,20 +359,20 @@ pub fn build(workspace: &Workspace, state: &State, args: &ArgMatches) -> Result<
         let digest = args
             .get_one::<String>("nhspice-manifest-sha256")
             .context("Missing NHSPICE manifest SHA-256")?;
-        let remote = workspace.require(Repo::Remote)?;
-        let tools = managed_tools(args, &remote)?;
-        let mut allocator = tool_command(tools.as_ref(), "node");
+        let tools = remote_tools;
+        let remote = require_build_checkout(workspace, Repo::Remote, tools.as_ref())?;
+        let mut allocator = tool_command(tools.as_ref(), "node")?;
         in_build_directory(&mut allocator, &remote);
         apply_tools(tools.as_ref(), &mut allocator)?;
         let parent = capture(
             allocator
-                .arg(storage_allocator(workspace)?)
+                .arg(storage_allocator(workspace, tools.as_ref())?)
                 .arg("--parent-info"),
         )?;
         let parent = PathBuf::from(parent.trim());
         let output = output_dir(&parent, "build")?;
         let selection = output.join("selection.json");
-        let mut select = tool_command(tools.as_ref(), "node");
+        let mut select = tool_command(tools.as_ref(), "node")?;
         select
             .arg(remote.join("scripts/native-source-selection.mjs"))
             .arg("lock")
@@ -342,7 +382,7 @@ pub fn build(workspace: &Workspace, state: &State, args: &ArgMatches) -> Result<
         run(&mut select)?;
         let driver = output.join("build.ps1");
         fs::write(&driver, include_str!("../scripts/windows-build.ps1"))?;
-        let mut command = tool_powershell(tools.as_ref());
+        let mut command = tool_powershell(tools.as_ref())?;
         command
             .arg(driver)
             .arg("-Remote")
@@ -375,7 +415,7 @@ pub fn build(workspace: &Workspace, state: &State, args: &ArgMatches) -> Result<
             bail!("{}", message(localization::ASSEMBLY_RECEIPT_COUNT));
         }
         let receipt = receipts.pop().unwrap();
-        let build = candidate(workspace, state, Some(&receipt))?;
+        let build = candidate_with_tools(workspace, state, Some(&receipt), tools.as_ref())?;
         write_json(&pointer, &CandidateSelection::new(workspace, state, &build))?;
         let mut report = json!({"state":"built","buildOrder":names,"receipt":build.receipt,"bundle":build.directory,
             "manifestSha256":build.manifest_sha256});
@@ -385,22 +425,33 @@ pub fn build(workspace: &Workspace, state: &State, args: &ArgMatches) -> Result<
         return Ok(report);
     }
 
-    validate_inherited_output(workspace, &roots)?;
-    let chosen = if selection
-        .iter()
-        .any(|repo| matches!(repo, Repo::Interface | Repo::Embedded))
-    {
-        Some(candidate(workspace, state, args.get_one("receipt"))?)
+    let components = selection
+        .into_iter()
+        .map(|repo| {
+            let dir = workspace.checkout_path(repo)?;
+            let tools = component_tools(args, repo, &dir)?;
+            require_build_checkout(workspace, repo, tools.as_ref())?;
+            Ok((repo, dir, tools))
+        })
+        .collect::<Result<Vec<_>>>()?;
+    for (_, dir, tools) in &components {
+        validate_inherited_output(workspace, dir, tools.as_ref())?;
+    }
+    let chosen = if needs_remote {
+        Some(candidate_with_tools(
+            workspace,
+            state,
+            args.get_one("receipt"),
+            remote_tools.as_ref(),
+        )?)
     } else {
         None
     };
     let mut outputs = Vec::new();
     let mut provenance = Vec::new();
-    for repo in selection {
-        let dir = workspace.require(repo)?;
-        let output = development_output(workspace, &dir)?;
+    for (repo, dir, tools) in components {
+        let output = development_output(workspace, &dir, tools.as_ref())?;
         let _output_lock = lock_component_output(&output)?;
-        let tools = managed_tools(args, &dir)?;
         match repo {
             Repo::Interface => {
                 #[cfg(not(windows))]
@@ -416,7 +467,7 @@ pub fn build(workspace: &Workspace, state: &State, args: &ArgMatches) -> Result<
                         .context("Invalid build session")?;
                     let job = crate::process::ProcessJob::named(session)?;
                     let owner = crate::runtime::Process::identify(std::process::id())?;
-                    let _web = lock_web(&dir, &owner, session)?;
+                    let _web = lock_web(&dir, &owner, session, tools.as_ref())?;
                     prepare_web(
                         &dir,
                         build,
@@ -426,12 +477,12 @@ pub fn build(workspace: &Workspace, state: &State, args: &ArgMatches) -> Result<
                         tools.as_ref(),
                         &|| false,
                     )?;
-                    let mut npm = tool_command(tools.as_ref(), "npm.cmd");
+                    let mut npm = tool_command(tools.as_ref(), "npm.cmd")?;
                     npm.args(["run", "build"]).current_dir(&dir);
                     apply_tools(tools.as_ref(), &mut npm)?;
                     npm.env(
                         "CIRNET_ARTIFACT_PATHS_MODULE",
-                        storage_allocator(workspace)?,
+                        storage_allocator(workspace, tools.as_ref())?,
                     )
                     .env("CIRNET_ARTIFACTS_SESSION", &output)
                     .env("NETCIRCUIT_ARTIFACTS_SESSION", &output);
@@ -526,7 +577,10 @@ fn trusted_web_inputs(candidate: &Candidate, inputs: &Path) -> Result<Value> {
 }
 
 #[cfg(windows)]
-fn checked_web_inputs(web: &Path) -> Result<Option<Value>> {
+fn checked_web_inputs(
+    web: &Path,
+    tools: Option<&crate::toolchains::Environment>,
+) -> Result<Option<Value>> {
     let cache = web.join(".artifacts");
     if !cache.try_exists()? {
         return Ok(None);
@@ -535,7 +589,8 @@ fn checked_web_inputs(web: &Path) -> Result<Option<Value>> {
     let current: Value = serde_json::from_slice(
         &fs::read(&marker).context(message(localization::INTERFACE_SELECTION_MISSING))?,
     )?;
-    let mut git = Command::new("git");
+    let mut git = tool_command(tools, "git")?;
+    apply_tools(tools, &mut git)?;
     isolate_git(&mut git);
     let ignored =
         capture(
@@ -590,8 +645,26 @@ pub fn verify(workspace: &Workspace, state: &State, args: &ArgMatches) -> Result
         );
     }
     let _lock = state.lock()?;
+    let needs_candidate = targets.is_empty()
+        || targets
+            .iter()
+            .any(|repo| matches!(repo, Repo::Embedded | Repo::Interface));
+    let remote_tools = if needs_candidate && args.get_flag("managed-tools") {
+        managed_tools(
+            args,
+            &workspace.checkout_path(Repo::Remote)?,
+            &["node", "git", "pwsh"],
+        )?
+    } else {
+        None
+    };
     if targets.is_empty() {
-        let candidate = candidate(workspace, state, args.get_one("receipt"))?;
+        let candidate = candidate_with_tools(
+            workspace,
+            state,
+            args.get_one("receipt"),
+            remote_tools.as_ref(),
+        )?;
         let runner = candidate
             .session()
             .join("src/cirnet-remote/scripts/test-native-windows.mjs");
@@ -604,11 +677,15 @@ pub fn verify(workspace: &Workspace, state: &State, args: &ArgMatches) -> Result
             .cloned()
             .or_else(|| default_browser.is_dir().then_some(default_browser));
         let tools = if args.get_flag("managed-tools") {
-            managed_tools(args, &candidate.session().join("src/cirnet-remote"))?
+            managed_tools(
+                args,
+                &candidate.session().join("src/cirnet-remote"),
+                &["node", "git"],
+            )?
         } else {
             None
         };
-        let mut command = tool_command(tools.as_ref(), "node");
+        let mut command = tool_command(tools.as_ref(), "node")?;
         in_build_directory(&mut command, candidate.session())
             .arg(runner)
             .arg(&candidate.directory)
@@ -630,45 +707,63 @@ pub fn verify(workspace: &Workspace, state: &State, args: &ArgMatches) -> Result
         }
         return Ok(report);
     }
-    let roots = targets
+    let chosen = if needs_candidate {
+        Some(candidate_with_tools(
+            workspace,
+            state,
+            args.get_one("receipt"),
+            remote_tools.as_ref(),
+        )?)
+    } else {
+        None
+    };
+    let components = targets
         .iter()
-        .filter(|repo| **repo != Repo::Interface)
-        .map(|repo| workspace.require(*repo))
+        .map(|repo| {
+            let dir = workspace.checkout_path(*repo)?;
+            let managed_directory = if *repo == Repo::Interface {
+                chosen
+                    .as_ref()
+                    .unwrap()
+                    .session()
+                    .join("src/cirnet-interface")
+            } else {
+                dir.clone()
+            };
+            let tools = component_tools(args, *repo, &managed_directory)?;
+            require_build_checkout(workspace, *repo, tools.as_ref())?;
+            Ok((repo, dir, tools))
+        })
         .collect::<Result<Vec<_>>>()?;
-    validate_inherited_output(workspace, &roots)?;
+    for (repo, dir, tools) in &components {
+        if **repo != Repo::Interface {
+            validate_inherited_output(workspace, dir, tools.as_ref())?;
+        }
+    }
     let mut outputs = Vec::new();
     let mut provenance = Vec::new();
-    for repo in &targets {
-        let dir = workspace.require(*repo)?;
+    for (repo, dir, tools) in components {
         let output = if *repo == Repo::Interface {
-            candidate(workspace, state, args.get_one("receipt"))?
-                .session()
-                .to_path_buf()
+            chosen.as_ref().unwrap().session().to_path_buf()
         } else {
-            development_output(workspace, &dir)?
+            development_output(workspace, &dir, tools.as_ref())?
         };
         let _output_lock = lock_component_output(&output)?;
         let mut candidate_digest = None;
-        let managed_directory = if *repo == Repo::Interface {
-            output.join("src/cirnet-interface")
-        } else {
-            dir.clone()
-        };
-        let tools = managed_tools(args, &managed_directory)?;
         match repo {
             Repo::Embedded => rtl(
                 workspace,
                 &dir,
-                &candidate(workspace, state, args.get_one("receipt"))?,
+                chosen.as_ref().unwrap(),
                 args,
                 &output,
                 tools.as_ref(),
             )?,
             Repo::Interface => {
-                let build = candidate(workspace, state, args.get_one("receipt"))?;
+                let build = chosen.as_ref().unwrap();
                 let web = build.session().join("src/cirnet-interface");
                 candidate_digest = Some(build.manifest_sha256.clone());
-                let mut npm = tool_command(tools.as_ref(), "npm.cmd");
+                let mut npm = tool_command(tools.as_ref(), "npm.cmd")?;
                 npm.args(["test", "--", "--all-script-tests"])
                     .current_dir(web)
                     .env(
@@ -676,7 +771,7 @@ pub fn verify(workspace: &Workspace, state: &State, args: &ArgMatches) -> Result
                         build.session().join("interface-input.json"),
                     );
                 apply_tools(tools.as_ref(), &mut npm)?;
-                run(with_candidate_artifacts(&mut npm, &build)?)?;
+                run(with_candidate_artifacts(&mut npm, build)?)?;
             }
             _ => cargo(workspace, &dir, &output, "test", false, tools.as_ref())?,
         }
@@ -706,7 +801,7 @@ fn cargo(
 ) -> Result<()> {
     let driver = output.join("cargo.ps1");
     fs::write(&driver, include_str!("../scripts/windows-build.ps1"))?;
-    let mut command = tool_powershell(tools);
+    let mut command = tool_powershell(tools)?;
     in_build_directory(&mut command, root)
         .arg(driver)
         .arg("-Component")
@@ -714,12 +809,16 @@ fn cargo(
         .args(["-CargoOperation", task])
         .env("CARGO_TARGET_DIR", output.join("cargo"));
     if let Some(tools) = tools {
-        command.arg("-ManagedCargo").arg(tools.program("cargo.exe"));
+        command
+            .arg("-ManagedCargo")
+            .arg(tools.program("cargo.exe")?)
+            .arg("-ManagedNode")
+            .arg(tools.program("node")?);
     }
     if env::var_os("CIRNET_LOCAL_STORAGE_ROOT").is_some() {
         command
             .arg("-ArtifactAllocator")
-            .arg(storage_allocator(workspace)?)
+            .arg(storage_allocator(workspace, tools)?)
             .env("CIRNET_ARTIFACTS_SESSION", output)
             .env("NETCIRCUIT_ARTIFACTS_SESSION", output);
         for name in [
@@ -739,17 +838,27 @@ fn cargo(
     run(&mut command)
 }
 
-fn tool_command(tools: Option<&crate::toolchains::Environment>, program: &str) -> Command {
-    Command::new(tools.map_or_else(
-        || std::ffi::OsStr::new(program),
-        |tools| tools.program(program),
-    ))
+fn require_build_checkout(
+    workspace: &Workspace,
+    repo: Repo,
+    tools: Option<&crate::toolchains::Environment>,
+) -> Result<PathBuf> {
+    let path = workspace.checkout_path(repo)?;
+    let mut git = tool_command(tools, "git")?;
+    apply_tools(tools, &mut git)?;
+    crate::workspace::validate_checkout(&path, git)?;
+    Ok(path)
 }
 
-fn tool_powershell(tools: Option<&crate::toolchains::Environment>) -> Command {
-    tools.map_or_else(powershell, |tools| {
-        crate::process::powershell_with(tools.program("pwsh.exe"))
-    })
+fn tool_command(tools: Option<&crate::toolchains::Environment>, program: &str) -> Result<Command> {
+    tools.map_or_else(|| Ok(Command::new(program)), |tools| tools.command(program))
+}
+
+fn tool_powershell(tools: Option<&crate::toolchains::Environment>) -> Result<Command> {
+    tools.map_or_else(
+        || Ok(powershell()),
+        |tools| Ok(crate::process::powershell_with(tools.program("pwsh.exe")?)),
+    )
 }
 
 fn record_toolchains(
@@ -771,10 +880,24 @@ fn record_toolchains(
 fn managed_tools(
     args: &ArgMatches,
     repository: &Path,
+    additional: &[&str],
 ) -> Result<Option<crate::toolchains::Environment>> {
     args.get_flag("managed-tools")
-        .then(|| crate::toolchains::resolve(repository))
+        .then(|| crate::toolchains::resolve_for(repository, additional))
         .transpose()
+}
+
+fn component_tools(
+    args: &ArgMatches,
+    repo: Repo,
+    path: &Path,
+) -> Result<Option<crate::toolchains::Environment>> {
+    let tools: &[&str] = match repo {
+        Repo::Interface => &["node", "git", "npm"],
+        Repo::Embedded => &["node", "git", "python"],
+        _ => &["node", "git", "pwsh", "cargo"],
+    };
+    managed_tools(args, path, tools)
 }
 
 fn apply_tools(
@@ -831,16 +954,16 @@ fn rtl(
         .join("contracts/contracts-native-manifest.json");
     let centralized = env::var_os("CIRNET_LOCAL_STORAGE_ROOT").is_some();
     let allocator = if centralized {
-        storage_allocator(workspace)?
+        storage_allocator(workspace, tools)?
     } else {
         candidate.session().join(
             "src/cirnet-contracts/packages/artifact-paths/cirnet_artifact_paths/artifact-paths.mjs",
         )
     };
-    let mut command = if env::var_os("CNL_VERIFICATION_PYTHON").is_some() {
-        Command::new(python())
+    let mut command = if tools.is_some() {
+        tool_command(tools, "python")?
     } else {
-        tool_command(tools, "python")
+        Command::new(python())
     };
     let parent = if centralized {
         output.parent().context("Missing artifact parent")?

@@ -259,6 +259,32 @@ fn executable() -> Result<PathBuf> {
     if nearby.is_file() {
         return Ok(nearby);
     }
+    if let Some(root) = env::var_os("CIRNET_TOOLCHAINS_ROOT")
+        .map(PathBuf::from)
+        .or_else(|| {
+            env::var_os("LOCALAPPDATA").map(|path| PathBuf::from(path).join("CIRNETLAB/Toolchains"))
+        })
+        .filter(|path| path.is_absolute())
+    {
+        let record = root.join("client.json");
+        if record.is_file() {
+            let selection: Value = serde_json::from_slice(&std::fs::read(record)?)?;
+            let digest = selection["sha256"]
+                .as_str()
+                .filter(|sha| crate::build::valid_sha(sha))
+                .context("Invalid Toolchains client checksum")?;
+            ensure!(
+                selection["schema"] == 1,
+                "Unsupported Toolchains client selection"
+            );
+            let executable = root.join("clients").join(digest).join(&name);
+            ensure!(
+                crate::build::sha(&executable)? == digest,
+                "Installed Toolchains client checksum changed"
+            );
+            return Ok(executable);
+        }
+    }
     env::var_os("PATH")
         .into_iter()
         .flat_map(|path| env::split_paths(&path).collect::<Vec<_>>())
@@ -323,12 +349,18 @@ struct Tool {
     version: String,
     sha256: String,
     source: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    package_sha256: Option<String>,
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    entrypoints: std::collections::BTreeMap<PathBuf, String>,
 }
 
 #[derive(Deserialize, Serialize)]
 pub(crate) struct Environment {
     schema: u32,
     repository: PathBuf,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    repository_id: Option<String>,
     inputs: std::collections::BTreeMap<String, String>,
     fingerprint: String,
     tools: Vec<Tool>,
@@ -350,20 +382,40 @@ impl Environment {
             "Toolchains returned a relative PATH entry"
         );
         command.env("PATH", self.path()?).envs(&self.variables);
+        for name in [
+            "NODE_OPTIONS",
+            "NODE_PATH",
+            "RUSTC_WRAPPER",
+            "RUSTC_WORKSPACE_WRAPPER",
+            "CARGO_BUILD_RUSTC",
+            "CARGO_BUILD_RUSTC_WRAPPER",
+            "CARGO_BUILD_RUSTC_WORKSPACE_WRAPPER",
+            "CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER",
+            "PYTHONHOME",
+            "PYTHONPATH",
+        ] {
+            command.env_remove(name);
+        }
         Ok(())
     }
 
     fn path(&self) -> Result<std::ffi::OsString> {
-        let original = env::var_os("PATH");
-        let paths = self
-            .path_prepend
-            .iter()
-            .cloned()
-            .chain(original.iter().flat_map(env::split_paths));
+        let mut paths = self.path_prepend.clone();
+        #[cfg(windows)]
+        if let Some(root) = env::var_os("SystemRoot")
+            .map(PathBuf::from)
+            .filter(|path| path.is_absolute())
+        {
+            paths.extend([root.join("System32"), root]);
+        }
         Ok(env::join_paths(paths)?)
     }
 
-    pub fn program<'a>(&'a self, requested: &'a str) -> &'a std::ffi::OsStr {
+    pub fn program(&self, requested: &str) -> Result<&std::ffi::OsStr> {
+        Ok(self.tool(requested)?.executable.as_os_str())
+    }
+
+    fn tool(&self, requested: &str) -> Result<&Tool> {
         let path = Path::new(requested);
         let name = path
             .file_stem()
@@ -372,7 +424,22 @@ impl Environment {
         self.tools
             .iter()
             .find(|tool| tool.tool == name)
-            .map_or_else(|| path.as_os_str(), |tool| tool.executable.as_os_str())
+            .with_context(|| format!("Toolchains did not resolve {requested}"))
+    }
+
+    pub fn command(&self, requested: &str) -> Result<Command> {
+        if requested == "npm.cmd" {
+            let npm = self.tool(requested)?;
+            let cli = npm
+                .entrypoints
+                .keys()
+                .find(|path| path.file_name().is_some_and(|name| name == "npm-cli.js"))
+                .context("Toolchains did not verify npm's executable JavaScript entry point")?;
+            let mut command = Command::new(self.program("node")?);
+            command.arg(cli);
+            return Ok(command);
+        }
+        Ok(Command::new(self.program(requested)?))
     }
 
     pub fn provenance(&self, candidate: Option<&str>) -> Result<Value> {
@@ -384,14 +451,16 @@ impl Environment {
                 "activatedPathSha256": format!("{:x}", Sha256::digest(self.path()?.as_encoded_bytes())),
             }));
         }
-        let mut git = Command::new(self.program("git"));
+        let mut git = self.command("git")?;
+        self.apply(&mut git)?;
         crate::process::isolate_git(&mut git);
         let revision = crate::process::capture(git.current_dir(&self.repository).args([
             "rev-parse",
             "--verify",
             "HEAD",
         ]))?;
-        let mut git = Command::new(self.program("git"));
+        let mut git = self.command("git")?;
+        self.apply(&mut git)?;
         crate::process::isolate_git(&mut git);
         let changes = crate::process::capture(git.current_dir(&self.repository).args([
             "status",
@@ -410,20 +479,49 @@ impl Environment {
 }
 
 pub(crate) fn resolve(repository: &Path) -> Result<Environment> {
-    let environment: Environment = serde_json::from_value(rpc(
-        json!({"action":"resolve","repository":repository}),
-        true,
-    )?)?;
+    resolve_for(repository, &[])
+}
+
+pub(crate) fn resolve_for(repository: &Path, tools: &[&str]) -> Result<Environment> {
+    let mut request = json!({"action":"resolve","repository":repository});
+    if !tools.is_empty() {
+        request["additional_tools"] = json!(tools);
+    }
+    let environment: Environment = serde_json::from_value(rpc(request, true)?)?;
     ensure!(
         environment.repository.canonicalize()? == repository.canonicalize()?,
         "Toolchains resolved a different repository"
     );
+    ensure!(
+        environment.schema == 1,
+        "Unsupported Toolchains environment"
+    );
+    ensure!(
+        environment.missing.is_empty(),
+        "Unresolved tools: {}",
+        environment
+            .missing
+            .keys()
+            .cloned()
+            .collect::<Vec<_>>()
+            .join(", ")
+    );
+    for requested in tools {
+        environment.tool(requested)?;
+    }
     for tool in &environment.tools {
         ensure!(
             tool.executable.is_absolute() && crate::build::sha(&tool.executable)? == tool.sha256,
             "Resolved {} executable changed. Refresh the environment.",
             tool.tool
         );
+        for (entry, expected) in &tool.entrypoints {
+            ensure!(
+                entry.is_absolute() && crate::build::sha(entry)? == *expected,
+                "Resolved {} entry point changed",
+                tool.tool
+            );
+        }
     }
     Ok(environment)
 }

@@ -34,8 +34,14 @@ struct Stamp {
     npm_lock: Option<String>,
 }
 
-pub(crate) fn lock_web(web: &Path, process: &Process, session: &str) -> Result<File> {
-    let mut git = Command::new("git");
+pub(crate) fn lock_web(
+    web: &Path,
+    process: &Process,
+    session: &str,
+    tools: Option<&crate::toolchains::Environment>,
+) -> Result<File> {
+    let mut git = tool_command(tools, "git")?;
+    apply_tools(tools, &mut git)?;
     isolate_git(&mut git);
     capture(
         git.current_dir(web)
@@ -86,7 +92,7 @@ pub(crate) fn prepare_web(
 ) -> Result<()> {
     let inputs = candidate.session().join("interface-input.json");
     let selected = trusted_web_inputs(candidate, &inputs)?;
-    let previous = checked_web_inputs(web)?;
+    let previous = checked_web_inputs(web, tools)?;
     let fingerprint = fingerprint(web, &selected, tools)?;
     let bootstrap = bootstrap_fingerprint(web)?;
     let dependencies = web.join("node_modules");
@@ -135,7 +141,7 @@ pub(crate) fn prepare_web(
                     previous.display()
                 );
             }
-            let mut bootstrap = tool_command(tools, "node");
+            let mut bootstrap = tool_command(tools, "node")?;
             in_build_directory(&mut bootstrap, web)
                 .arg(web.join("scripts/bootstrap-contracts.mjs"))
                 .arg("--manifest")
@@ -148,7 +154,7 @@ pub(crate) fn prepare_web(
                 cancelled,
             )?;
         }
-        let cache = checked_web_inputs(web)?
+        let cache = checked_web_inputs(web, tools)?
             .context("Interface bootstrap did not produce a verified cache")?;
         let copied = stage.join(".artifacts");
         fs::create_dir(&copied)?;
@@ -172,7 +178,7 @@ pub(crate) fn prepare_web(
                 fs::copy(source, stage.join(name))?;
             }
         }
-        let mut npm = tool_command(tools, "npm.cmd");
+        let mut npm = tool_command(tools, "npm.cmd")?;
         npm.args(["ci", "--ignore-scripts", "--no-audit", "--no-fund"])
             .current_dir(&stage);
         if offline {
@@ -304,16 +310,16 @@ fn fingerprint(
     selected: &Value,
     tools: Option<&crate::toolchains::Environment>,
 ) -> Result<String> {
-    let mut node = tool_command(tools, "node");
+    let mut node = tool_command(tools, "node")?;
     apply_tools(tools, &mut node)?;
     let runtime = installation_metadata(node.args(["-p",
         "JSON.stringify([process.execPath,process.version,process.platform,process.arch,process.versions.modules])"])
         .current_dir(web))?;
-    let mut npm = tool_command(tools, "npm.cmd");
+    let mut npm = tool_command(tools, "npm.cmd")?;
     apply_tools(tools, &mut npm)?;
     let npm = installation_metadata(npm.arg("--version").current_dir(web))?;
     // Include effective npm configuration without persisting its contents.
-    let mut config = tool_command(tools, "npm.cmd");
+    let mut config = tool_command(tools, "npm.cmd")?;
     apply_tools(tools, &mut config)?;
     let config = installation_metadata(config.args(["config", "list", "--json"]).current_dir(web))?;
     let fields = json!([

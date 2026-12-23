@@ -28,7 +28,7 @@ The rest of this reference uses `cnl`. If it is not on PATH, call the executable
 
 ## Tools & Environments
 
-Install the [Toolchains client](https://github.com/cirnetlab/cirnet-toolchains), then set `CIRNET_TOOLCHAINS_EXE` to the executable returned by Setup.ps1. If you set a custom root, pass the same path in `CIRNET_TOOLCHAINS_ROOT`. Open **Tools & Environments** from the TUI menu or use these commands from any directory.
+Install the [Toolchains client](https://github.com/cirnetlab/cirnet-toolchains) with Setup.ps1. The CLI can use the verified client selection saved by Setup. Set `CIRNET_TOOLCHAINS_EXE` to select a specific reviewed client. If you set a custom root, pass the same path in `CIRNET_TOOLCHAINS_ROOT`. Open **Tools & Environments** from the TUI menu or use these commands from any directory.
 
 | Command | Purpose |
 | --- | --- |
@@ -41,7 +41,7 @@ Install the [Toolchains client](https://github.com/cirnetlab/cirnet-toolchains),
 | `cnl tools recover <id> --preview-id <fingerprint>` | Queue a recovery from an interrupted, failed or cancelled job after a fresh preview. |
 | `cnl tools exec --repository <checkout> -- cargo --version` | Use the resolved environment for a child process. |
 
-Installation actions without `--preview-id` show the preview. Apply `--allow-installer` only after reviewing a plan that requests it. Existing `build` and `verify` commands accept `--managed-tools` to activate Toolchains for their owner-specific child processes. Successful managed builds and verification commands return toolchain evidence paths, with resolved tool identities and source or candidate provenance. The native system build still uses Remote's candidate selection and the reviewed NHSPICE package. Supply the pinned FPGA bundle for RTL as usual.
+Installation actions without `--preview-id` show the preview. Apply `--allow-installer` only after reviewing a plan that requests it. Existing `build` and `verify` commands accept `--managed-tools` to activate Toolchains for their owner-specific child processes. Managed commands resolve build tools and allocator helpers before executing them. They use the resolved executable paths and a child PATH containing the resolved directories and Windows system directories. Successful managed builds and verification commands return toolchain evidence paths, with resolved tool identities and source or candidate provenance. The native system build still uses Remote's candidate selection and the reviewed NHSPICE package. Supply the pinned FPGA bundle for RTL as usual.
 
 ## Global options
 

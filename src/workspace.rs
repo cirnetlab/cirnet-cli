@@ -176,6 +176,12 @@ impl Workspace {
     }
 
     pub fn require(&self, repo: Repo) -> Result<PathBuf> {
+        let path = self.checkout_path(repo)?;
+        validate_checkout(&path, git(&path))?;
+        Ok(path)
+    }
+
+    pub(crate) fn checkout_path(&self, repo: Repo) -> Result<PathBuf> {
         let path = self.path(repo);
         let metadata = fs::symlink_metadata(&path).with_context(|| {
             Diagnostic::new(|vi| {
@@ -191,14 +197,6 @@ impl Workspace {
                 "{} {}",
                 text(localization::CHECKOUT_REQUIRED, vi),
                 path.display()
-            )));
-        }
-        let root = capture(git(&path).args(["rev-parse", "--show-toplevel"]))?;
-        if canonical(Path::new(&root))? != canonical(&path)? {
-            bail!(Diagnostic::new(|vi| format!(
-                "{} {}",
-                path.display(),
-                text(localization::CHECKOUT_NOT_INDEPENDENT, vi)
             )));
         }
         Ok(path)
@@ -326,6 +324,19 @@ impl Workspace {
         }
         Ok(())
     }
+}
+
+pub(crate) fn validate_checkout(path: &Path, mut git: Command) -> Result<()> {
+    isolate_git(&mut git);
+    let root = capture(git.current_dir(path).args(["rev-parse", "--show-toplevel"]))?;
+    if canonical(Path::new(&root))? != canonical(path)? {
+        bail!(Diagnostic::new(|vi| format!(
+            "{} {}",
+            path.display(),
+            text(localization::CHECKOUT_NOT_INDEPENDENT, vi)
+        )));
+    }
+    Ok(())
 }
 
 fn git(path: &Path) -> Command {

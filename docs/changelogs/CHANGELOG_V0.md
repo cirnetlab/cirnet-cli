@@ -4,6 +4,8 @@
 
 ## Unreleased
 
+- Resolve managed allocator, candidate and build tools before launch. Use the verified npm entry point and enforce the selected environment for child processes.
+
 ### Added
 
 - Add Tools & Environments to the TUI and the versioned `cnl tools` client. Allow build and verification commands to opt into resolved Toolchains environments.
