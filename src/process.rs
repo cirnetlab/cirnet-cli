@@ -189,7 +189,11 @@ pub fn run(command: &mut Command) -> Result<()> {
 }
 
 pub fn powershell() -> Command {
-    let mut command = Command::new("pwsh.exe");
+    powershell_with(std::ffi::OsStr::new("pwsh.exe"))
+}
+
+pub(crate) fn powershell_with(executable: &std::ffi::OsStr) -> Command {
+    let mut command = Command::new(executable);
     command.args([
         "-NoLogo",
         "-NoProfile",

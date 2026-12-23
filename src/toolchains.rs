@@ -7,8 +7,9 @@ use std::{
 
 use anyhow::{Context, Result, bail, ensure};
 use clap::{Arg, ArgAction, ArgMatches, value_parser};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 
 use crate::localization::{Localized, text};
 
@@ -42,7 +43,9 @@ pub(crate) fn command() -> clap::Command {
         Cli::new("profiles"),
         Cli::new("inventory").arg(repo()),
         Cli::new("diagnose").arg(repo()),
-        Cli::new("resolve").arg(repo().required(true)),
+        Cli::new("resolve")
+            .arg(repo().required(true))
+            .arg(Arg::new("revision").long("revision")),
         Cli::new("preview")
             .arg(repo().required(true))
             .arg(offline())
@@ -189,7 +192,13 @@ pub(crate) fn execute(args: &ArgMatches) -> Result<Outcome> {
             }
             inventory
         }
-        "resolve" => json!({"action":action, "repository":repository()?}),
+        "resolve" => {
+            let mut request = json!({"action":action, "repository":repository()?});
+            if let Some(revision) = opts.get_one::<String>("revision") {
+                request["revision"] = json!(revision);
+            }
+            request
+        }
         "preview" => json!({"action":action, "profile":profile()?,
             "operation":opts.get_one::<String>("operation"), "offline":opts.get_flag("offline")}),
         "setup" | "install" | "update" | "repair" | "verify" => {
@@ -307,14 +316,21 @@ fn rpc(request: Value, start: bool) -> Result<Value> {
         .context("Missing Toolchains result")
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Serialize)]
 struct Tool {
+    tool: String,
     executable: PathBuf,
+    version: String,
+    sha256: String,
+    source: String,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Serialize)]
 pub(crate) struct Environment {
     schema: u32,
+    repository: PathBuf,
+    inputs: std::collections::BTreeMap<String, String>,
+    fingerprint: String,
     tools: Vec<Tool>,
     missing: std::collections::BTreeMap<String, Value>,
     path_prepend: Vec<PathBuf>,
@@ -333,22 +349,81 @@ impl Environment {
             self.path_prepend.iter().all(|path| path.is_absolute()),
             "Toolchains returned a relative PATH entry"
         );
+        command.env("PATH", self.path()?).envs(&self.variables);
+        Ok(())
+    }
+
+    fn path(&self) -> Result<std::ffi::OsString> {
         let original = env::var_os("PATH");
         let paths = self
             .path_prepend
             .iter()
             .cloned()
             .chain(original.iter().flat_map(env::split_paths));
-        command
-            .env("PATH", env::join_paths(paths)?)
-            .envs(&self.variables);
-        Ok(())
+        Ok(env::join_paths(paths)?)
+    }
+
+    pub fn program<'a>(&'a self, requested: &'a str) -> &'a std::ffi::OsStr {
+        let path = Path::new(requested);
+        let name = path
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or(requested);
+        self.tools
+            .iter()
+            .find(|tool| tool.tool == name)
+            .map_or_else(|| path.as_os_str(), |tool| tool.executable.as_os_str())
+    }
+
+    pub fn provenance(&self, candidate: Option<&str>) -> Result<Value> {
+        if let Some(digest) = candidate {
+            return Ok(json!({
+                "sourceMode": "remote-candidate",
+                "candidateManifestSha256": digest,
+                "resolved": self,
+                "activatedPathSha256": format!("{:x}", Sha256::digest(self.path()?.as_encoded_bytes())),
+            }));
+        }
+        let mut git = Command::new(self.program("git"));
+        crate::process::isolate_git(&mut git);
+        let revision = crate::process::capture(git.current_dir(&self.repository).args([
+            "rev-parse",
+            "--verify",
+            "HEAD",
+        ]))?;
+        let mut git = Command::new(self.program("git"));
+        crate::process::isolate_git(&mut git);
+        let changes = crate::process::capture(git.current_dir(&self.repository).args([
+            "status",
+            "--porcelain",
+            "--untracked-files=normal",
+        ]))?;
+        let path = self.path()?;
+        Ok(json!({
+            "revision": revision.trim(),
+            "sourceMode": "working-tree",
+            "workingTreeDirty": !changes.trim().is_empty(),
+            "resolved": self,
+            "activatedPathSha256": format!("{:x}", Sha256::digest(path.as_encoded_bytes())),
+        }))
     }
 }
 
 pub(crate) fn resolve(repository: &Path) -> Result<Environment> {
-    Ok(serde_json::from_value(rpc(
+    let environment: Environment = serde_json::from_value(rpc(
         json!({"action":"resolve","repository":repository}),
         true,
-    )?)?)
+    )?)?;
+    ensure!(
+        environment.repository.canonicalize()? == repository.canonicalize()?,
+        "Toolchains resolved a different repository"
+    );
+    for tool in &environment.tools {
+        ensure!(
+            tool.executable.is_absolute() && crate::build::sha(&tool.executable)? == tool.sha256,
+            "Resolved {} executable changed. Refresh the environment.",
+            tool.tool
+        );
+    }
+    Ok(environment)
 }

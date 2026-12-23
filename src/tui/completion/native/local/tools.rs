@@ -9,7 +9,9 @@ use std::{
 };
 
 const METADATA_TIMEOUT: Duration = Duration::from_secs(2);
-const POWERSHELL_TIMEOUT: Duration = Duration::from_secs(4);
+// The probe starts PowerShell and imports its built-in modules. Cold starts
+// and the shared metadata queue can exhaust the shorter native-tool deadline.
+const POWERSHELL_TIMEOUT: Duration = Duration::from_secs(12);
 const MAX_OUTPUT: usize = 256 * 1024;
 
 pub(super) fn git_commands() -> Vec<Entry> {

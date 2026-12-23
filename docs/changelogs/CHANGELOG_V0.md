@@ -16,6 +16,9 @@
 
 ### Fixed
 
+- Give PowerShell completion enough time to load built-in command metadata during concurrent operations.
+- Use resolved executables for managed builds and report the activated environment with source or candidate provenance.
+
 - Keep Windows Interface services and their descendants in an owned Job Object. Require a confirmed shutdown before replacing a managed session.
 - Serialize dependency changes per Interface checkout. Reuse compatible npm installs and recover previous inputs after interrupted preparation.
 
@@ -59,6 +62,9 @@ This is a development version used in the Windows x64 Native Candidate workflow.
 - Routed component development output through Contracts, guarded shared build caches and added explicit reuse of verified native candidates.
 
 ### Fixed
+
+- Give PowerShell completion enough time to load built-in command metadata during concurrent operations.
+- Use resolved executables for managed builds and report the activated environment with source or candidate provenance.
 
 - Refresh the Repository Manager's GitHub catalog in the background and show distinct local organization checkouts over the accessible remote total.
 - Preserve split terminal groups when opening or selecting an independent session.

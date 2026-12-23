@@ -9,11 +9,21 @@ param(
     [Parameter(Mandatory,ParameterSetName='Component')][string] $Component,
     [Parameter(Mandatory,ParameterSetName='Component')][ValidateSet('build','test')][string] $CargoOperation,
     [Parameter(ParameterSetName='Component')][string] $ArtifactAllocator,
+    [Parameter(ParameterSetName='Component')][string] $ManagedCargo,
     [switch] $Offline
 )
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
-if ($env:VSCMD_ARG_TGT_ARCH -ne 'x64') {
+if ($ManagedCargo) {
+    foreach ($tool in $ManagedCargo, $env:RUSTC) {
+        if (!$tool -or ![IO.Path]::IsPathFullyQualified($tool) -or ![IO.File]::Exists($tool)) {
+            throw 'The resolved Cargo and rustc must be existing absolute executables.'
+        }
+    }
+    if (!$env:VCToolsInstallDir -or !$env:WindowsSdkDir -or !$env:WindowsSDKVersion -or !$env:LIB -or !$env:INCLUDE) {
+        throw 'Toolchains must supply an x64 MSVC toolset and Windows SDK for this component.'
+    }
+} elseif ($env:VSCMD_ARG_TGT_ARCH -ne 'x64') {
     $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'
     $vs = & $vswhere -latest -products '*' -version '[17.0,18.0)' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
     if (!$vs) { throw 'Install the x64 C++ toolchain and Windows SDK for Visual Studio 2022.' }
@@ -65,7 +75,8 @@ if ($PSCmdlet.ParameterSetName -eq 'System') {
             $env:TEMP = $env:TMP = $env:TMPDIR = $temp
         }
         if ($Offline) { $env:CARGO_NET_OFFLINE = 'true' }
-        cargo.exe $CargoOperation --locked --release
+        $cargo = if ($ManagedCargo) { $ManagedCargo } else { 'cargo.exe' }
+        & $cargo $CargoOperation --locked --release
     } finally {
         $env:CARGO_TARGET_DIR = $previousTarget
         $env:CARGO_NET_OFFLINE = $previousOffline

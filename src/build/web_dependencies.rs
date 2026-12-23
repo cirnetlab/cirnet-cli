@@ -135,7 +135,7 @@ pub(crate) fn prepare_web(
                     previous.display()
                 );
             }
-            let mut bootstrap = Command::new("node");
+            let mut bootstrap = tool_command(tools, "node");
             in_build_directory(&mut bootstrap, web)
                 .arg(web.join("scripts/bootstrap-contracts.mjs"))
                 .arg("--manifest")
@@ -172,7 +172,7 @@ pub(crate) fn prepare_web(
                 fs::copy(source, stage.join(name))?;
             }
         }
-        let mut npm = Command::new("npm.cmd");
+        let mut npm = tool_command(tools, "npm.cmd");
         npm.args(["ci", "--ignore-scripts", "--no-audit", "--no-fund"])
             .current_dir(&stage);
         if offline {
@@ -304,16 +304,16 @@ fn fingerprint(
     selected: &Value,
     tools: Option<&crate::toolchains::Environment>,
 ) -> Result<String> {
-    let mut node = Command::new("node");
+    let mut node = tool_command(tools, "node");
     apply_tools(tools, &mut node)?;
     let runtime = installation_metadata(node.args(["-p",
         "JSON.stringify([process.execPath,process.version,process.platform,process.arch,process.versions.modules])"])
         .current_dir(web))?;
-    let mut npm = Command::new("npm.cmd");
+    let mut npm = tool_command(tools, "npm.cmd");
     apply_tools(tools, &mut npm)?;
     let npm = installation_metadata(npm.arg("--version").current_dir(web))?;
     // Include effective npm configuration without persisting its contents.
-    let mut config = Command::new("npm.cmd");
+    let mut config = tool_command(tools, "npm.cmd");
     apply_tools(tools, &mut config)?;
     let config = installation_metadata(config.args(["config", "list", "--json"]).current_dir(web))?;
     let fields = json!([

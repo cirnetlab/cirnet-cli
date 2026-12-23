@@ -220,6 +220,7 @@ pub(crate) fn option(id: &str) -> Option<Localized> {
             "Dùng dữ liệu trong cache mà không truy cập mạng",
         ],
         "repository" => ["Repository directory", "Thư mục kho mã nguồn"],
+        "revision" => ["Exact local Git commit", "Commit Git cục bộ chính xác"],
         "managed-tools" => [
             "Resolve development tools through Toolchains",
             "Phân giải công cụ qua Toolchains",
