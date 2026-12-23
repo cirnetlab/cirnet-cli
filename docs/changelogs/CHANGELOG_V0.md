@@ -4,6 +4,8 @@
 
 ## Unreleased
 
+- Add workspace previews and provisioning, tier inventory, storage selection, and verified execution for npm tools and pip to the shared CLI and TUI command catalog.
+
 - Share revision, workload and auxiliary tool selection across Toolchains preview, provisioning and execution. Use the checksum-verified installed client and restrict managed execution to resolved programs.
 
 - Resolve managed allocator, candidate and build tools before launch. Use the verified npm entry point and enforce the selected environment for child processes.

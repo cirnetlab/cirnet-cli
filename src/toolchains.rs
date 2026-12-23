@@ -50,7 +50,33 @@ pub(crate) fn command() -> clap::Command {
         Cli::new("status"),
         Cli::new("stop"),
         Cli::new("profiles"),
-        Cli::new("inventory").arg(repo()),
+        Cli::new("storage")
+            .arg(
+                Arg::new("development-root")
+                    .long("development-root")
+                    .value_parser(value_parser!(PathBuf)),
+            )
+            .arg(
+                Arg::new("testing-root")
+                    .long("testing-root")
+                    .value_parser(value_parser!(PathBuf)),
+            ),
+        Cli::new("inventory").arg(repo()).arg(
+            Arg::new("tier")
+                .long("tier")
+                .value_parser(["development", "testing", "system"])
+                .conflicts_with("repository"),
+        ),
+        Cli::new("workspace")
+            .arg(
+                Arg::new("workspace-root")
+                    .long("workspace-root")
+                    .required(true)
+                    .value_parser(value_parser!(PathBuf)),
+            )
+            .arg(repo().action(ArgAction::Append))
+            .arg(offline())
+            .arg(fingerprint()),
         Cli::new("diagnose").arg(repo()),
         Cli::new("resolve")
             .arg(repo().required(true))
@@ -121,6 +147,14 @@ pub(crate) fn description(name: &str, vi: bool) -> Option<&'static str> {
             "Liệt kê hồ sơ kho mã được hỗ trợ",
         ],
         "inventory" => ["List detected tools", "Liệt kê công cụ đã phát hiện"],
+        "storage" => [
+            "Inspect or select tier storage",
+            "Xem hoặc chọn kho lưu trữ theo nhóm",
+        ],
+        "workspace" => [
+            "Preview or provision CIRNETLAB checkouts",
+            "Xem trước hoặc cấp phát cho các checkout CIRNETLAB",
+        ],
         "diagnose" => [
             "Inspect tool discovery and service configuration",
             "Kiểm tra công cụ và cấu hình dịch vụ",
@@ -200,6 +234,13 @@ pub(crate) fn execute(args: &ArgMatches) -> Result<Outcome> {
     let start = !matches!(action, "status" | "stop");
     let request = match action {
         "start" => json!({"action":"status"}),
+        "storage" => {
+            json!({"action":"storage", "development_root":opts.get_one::<PathBuf>("development-root"),"testing_root":opts.get_one::<PathBuf>("testing-root")})
+        }
+        "workspace" => return Ok(Outcome::Report(workspace_setup(opts)?)),
+        "inventory" if opts.try_get_one::<String>("tier").ok().flatten().is_some() => {
+            json!({"action":"tier_inventory", "tier":opts.get_one::<String>("tier")})
+        }
         "inventory" | "diagnose" => {
             let repo = if args.subcommand().is_some() {
                 repository()?
@@ -258,13 +299,11 @@ pub(crate) fn execute(args: &ArgMatches) -> Result<Outcome> {
                         .file_stem()
                         .is_some_and(|file| file.eq_ignore_ascii_case(program))
             });
-            let name = executable
-                .map(|tool| tool.tool.as_str())
-                .or_else(|| {
-                    program
-                        .to_str()
-                        .filter(|name| environment.tools.iter().any(|tool| tool.tool == *name))
-                })
+            let name = Path::new(program)
+                .file_stem()
+                .and_then(|name| name.to_str())
+                .filter(|name| environment.tools.iter().any(|tool| tool.tool == *name))
+                .or_else(|| executable.map(|tool| tool.tool.as_str()))
                 .context(
                     "Program is absent from the resolved environment. Select it with --tool.",
                 )?;
@@ -293,6 +332,98 @@ pub(crate) fn local_executable_path(path: &Path) -> bool {
         return false;
     }
     path.is_absolute()
+}
+
+fn workspace_setup(opts: &ArgMatches) -> Result<Value> {
+    let root = opts
+        .get_one::<PathBuf>("workspace-root")
+        .unwrap()
+        .canonicalize()?;
+    let selected = opts
+        .get_many::<PathBuf>("repository")
+        .into_iter()
+        .flatten()
+        .collect::<Vec<_>>();
+    let offline = opts.get_flag("offline");
+    let approved = rpc(
+        json!({"action":"workspace", "root":root,"repositories":selected,"preview":true,"offline":offline}),
+        true,
+    )?;
+    let Some(fingerprint) = opts.get_one::<String>("preview-id") else {
+        return Ok(approved);
+    };
+    ensure!(
+        approved["fingerprint"] == fingerprint.as_str(),
+        "Workspace preview changed. Review a fresh preview."
+    );
+    let entries = approved["repositories"]
+        .as_array()
+        .context("Missing workspace repositories")?;
+    let mut results = Vec::new();
+    for entry in entries {
+        let repository = &entry["repository"];
+        let reviewed = &entry["preview"];
+        let result = (|| -> Result<Value> {
+            ensure!(
+                reviewed.is_object(),
+                "{}",
+                entry["error"]
+                    .as_str()
+                    .unwrap_or("Repository preview unavailable")
+            );
+            let profile =
+                json!({"repository":repository,"additional_tools":entry["additional_tools"]});
+            let current = rpc(
+                json!({"action":"preview","profile":profile,"operation":"setup","offline":offline}),
+                true,
+            )?;
+            ensure!(
+                current["environment"]["inputs"] == reviewed["environment"]["inputs"]
+                    && current["environment"]["repository_id"]
+                        == reviewed["environment"]["repository_id"],
+                "Repository inputs changed. Review a new workspace preview."
+            );
+            let steps = current["steps"]
+                .as_array()
+                .context("Missing repository steps")?;
+            let prior = reviewed["steps"]
+                .as_array()
+                .context("Missing reviewed steps")?;
+            ensure!(
+                steps.len() == prior.len()
+                    && steps.iter().zip(prior).all(|(step, old)| {
+                        step == old
+                            || step["tool"] == old["tool"]
+                                && step["requirement"] == old["requirement"]
+                                && step["disposition"] == "reuse"
+                    }),
+                "Provisioning changed. Review a new workspace preview."
+            );
+            let mut job = rpc(
+                json!({"action":"submit","profile":profile,"operation":"setup","offline":offline,"preview":current["fingerprint"]}),
+                true,
+            )?;
+            let id = job["id"].as_u64().context("Missing provisioning job ID")?;
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2700);
+            while matches!(
+                job["phase"].as_str(),
+                Some("queued" | "running" | "cancelling")
+            ) {
+                ensure!(
+                    std::time::Instant::now() < deadline,
+                    "Job {id} is still running. Use tools job to reconnect."
+                );
+                std::thread::sleep(std::time::Duration::from_secs(1));
+                job = rpc(json!({"action":"job","id":id}), true)?;
+            }
+            Ok(job)
+        })();
+        results.push(match result {
+            Ok(job) => json!({"repository":repository,"job":job}),
+            Err(error) => json!({"repository":repository,"error":format!("{error:#}")}),
+        });
+    }
+    Ok(json!({"fingerprint":fingerprint,"repositories":results}))
 }
 
 fn executable() -> Result<PathBuf> {
@@ -486,13 +617,25 @@ impl Environment {
     }
 
     pub fn command(&self, requested: &str) -> Result<Command> {
-        if requested == "npm.cmd" {
-            let npm = self.tool(requested)?;
-            let cli = npm
+        if requested == "pip" {
+            let tool = self.tool("pip")?;
+            let mut command = Command::new(&tool.executable);
+            command.args(["-I", "-m", "pip"]);
+            return Ok(command);
+        }
+        if requested == "npm.cmd" || matches!(requested, "eslint" | "playwright" | "vitest") {
+            let tool = self.tool(requested)?;
+            let entry = match requested {
+                "eslint" => "eslint.js",
+                "playwright" => "cli.js",
+                "vitest" => "vitest.mjs",
+                _ => "npm-cli.js",
+            };
+            let cli = tool
                 .entrypoints
                 .keys()
-                .find(|path| path.file_name().is_some_and(|name| name == "npm-cli.js"))
-                .context("Toolchains did not verify npm's executable JavaScript entry point")?;
+                .find(|path| path.file_name().is_some_and(|name| name == entry))
+                .context("Toolchains did not verify the executable JavaScript entry point")?;
             let mut command = Command::new(self.program("node")?);
             command.arg(cli);
             return Ok(command);

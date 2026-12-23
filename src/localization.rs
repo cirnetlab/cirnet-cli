@@ -234,6 +234,22 @@ pub(crate) fn option(id: &str) -> Option<Localized> {
             "Phân giải công cụ qua Toolchains",
         ],
         "job-id" => ["Toolchains job ID", "Mã tác vụ Toolchains"],
+        "development-root" => [
+            "Select existing development tool storage",
+            "Chọn kho công cụ phát triển hiện có",
+        ],
+        "testing-root" => [
+            "Select existing testing tool storage",
+            "Chọn kho công cụ kiểm thử hiện có",
+        ],
+        "tier" => [
+            "Filter tools by management tier",
+            "Lọc công cụ theo nhóm quản lý",
+        ],
+        "workspace-root" => [
+            "Directory containing CIRNETLAB checkouts",
+            "Thư mục chứa các checkout CIRNETLAB",
+        ],
         "preview-id" => [
             "Reviewed Toolchains preview fingerprint",
             "Mã băm bản xem trước Toolchains đã rà soát",
