@@ -4,6 +4,8 @@
 
 ## Unreleased
 
+- Locate saved or adjacent workspaces and delegate reviewed automatic setup to the platform's Toolchains client.
+
 - Submit reviewed workspaces through the Toolchains service, page previews, and reconnect to their jobs by fingerprint.
 - Declare CLI tool requirements in the repository Toolchains manifest.
 

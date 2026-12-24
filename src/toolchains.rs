@@ -71,8 +71,13 @@ pub(crate) fn command() -> clap::Command {
             .arg(
                 Arg::new("workspace-root")
                     .long("workspace-root")
-                    .required(true)
                     .value_parser(value_parser!(PathBuf)),
+            )
+            .arg(
+                Arg::new("auto")
+                    .long("auto")
+                    .action(ArgAction::SetTrue)
+                    .conflicts_with_all(["section", "json"]),
             )
             .arg(repo().action(ArgAction::Append))
             .arg(offline())
@@ -260,6 +265,9 @@ pub(crate) fn execute(args: &ArgMatches) -> Result<Outcome> {
         "storage" => {
             json!({"action":"storage", "development_root":opts.get_one::<PathBuf>("development-root"),"testing_root":opts.get_one::<PathBuf>("testing-root")})
         }
+        "workspace" if opts.get_flag("auto") => {
+            return Ok(Outcome::Process(workspace_auto(opts)?));
+        }
         "workspace" => return Ok(Outcome::Report(workspace_setup(opts)?)),
         "workspace-jobs" => {
             return Ok(Outcome::Report(rpc(
@@ -347,7 +355,11 @@ pub(crate) fn execute(args: &ArgMatches) -> Result<Outcome> {
                     "Execution at --revision requires a clean checkout of that commit"
                 );
             }
-            let mut command = environment.command(if name == "npm" { "npm.cmd" } else { name })?;
+            let mut command = environment.command(if cfg!(windows) && name == "npm" {
+                "npm.cmd"
+            } else {
+                name
+            })?;
             command.current_dir(repo).args(argv);
             environment.apply(&mut command)?;
             return Ok(Outcome::Process(command.status()?));
@@ -368,10 +380,19 @@ pub(crate) fn local_executable_path(path: &Path) -> bool {
 }
 
 fn workspace_setup(opts: &ArgMatches) -> Result<Value> {
-    let root = opts
-        .get_one::<PathBuf>("workspace-root")
-        .unwrap()
-        .canonicalize()?;
+    let root = if let Some(path) = opts.get_one::<PathBuf>("workspace-root") {
+        path.canonicalize()?
+    } else {
+        let output = Command::new(executable()?)
+            .args(["workspace-setup", "--locate"])
+            .output()?;
+        ensure!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr).trim()
+        );
+        serde_json::from_slice::<PathBuf>(&output.stdout)?
+    };
     let selected = opts
         .get_many::<PathBuf>("repository")
         .into_iter()
@@ -398,6 +419,36 @@ fn workspace_setup(opts: &ArgMatches) -> Result<Value> {
     rpc(request, true)
 }
 
+fn workspace_auto(opts: &ArgMatches) -> Result<ExitStatus> {
+    let mut command = Command::new(executable()?);
+    command.arg("workspace-setup");
+    if let Some(root) = opts.get_one::<PathBuf>("workspace-root") {
+        command.arg("--workspace-root").arg(root.canonicalize()?);
+    }
+    for path in opts.get_many::<PathBuf>("repository").into_iter().flatten() {
+        command.arg("--repository").arg(path);
+    }
+    if let Some(fingerprint) = opts.get_one::<String>("preview-id") {
+        command.arg("--preview-id").arg(fingerprint);
+    }
+    if opts.get_flag("offline") {
+        command.arg("--offline");
+    }
+    Ok(command.status()?)
+}
+
+fn installed_client_root() -> Option<PathBuf> {
+    #[cfg(windows)]
+    return env::var_os("LOCALAPPDATA")
+        .map(|path| PathBuf::from(path).join("CIRNETLAB/Toolchains"));
+    #[cfg(not(windows))]
+    env::var_os("XDG_DATA_HOME")
+        .map(PathBuf::from)
+        .filter(|path| path.is_absolute())
+        .or_else(|| env::var_os("HOME").map(|path| PathBuf::from(path).join(".local/share")))
+        .map(|path| path.join("cirnetlab/toolchains/linux-x64"))
+}
+
 fn executable() -> Result<PathBuf> {
     let name = format!("cirnet-toolchains{}", env::consts::EXE_SUFFIX);
     if let Some(path) = env::var_os("CIRNET_TOOLCHAINS_EXE").map(PathBuf::from) {
@@ -415,9 +466,7 @@ fn executable() -> Result<PathBuf> {
     }
     if let Some(root) = env::var_os("CIRNET_TOOLCHAINS_ROOT")
         .map(PathBuf::from)
-        .or_else(|| {
-            env::var_os("LOCALAPPDATA").map(|path| PathBuf::from(path).join("CIRNETLAB/Toolchains"))
-        })
+        .or_else(installed_client_root)
         .filter(|path| local_executable_path(path))
     {
         let record = root.join("client.json");
@@ -439,7 +488,9 @@ fn executable() -> Result<PathBuf> {
             return Ok(executable);
         }
     }
-    bail!("Toolchains client unavailable. Run Toolchains Setup.ps1 or set CIRNET_TOOLCHAINS_EXE.")
+    bail!(
+        "Toolchains client unavailable. Run Toolchains Setup.ps1 or setup.sh, or set CIRNET_TOOLCHAINS_EXE."
+    )
 }
 
 fn rpc(request: Value, start: bool) -> Result<Value> {
@@ -571,6 +622,8 @@ impl Environment {
         {
             paths.extend([root.join("System32"), root]);
         }
+        #[cfg(target_os = "linux")]
+        paths.extend([PathBuf::from("/usr/bin"), PathBuf::from("/bin")]);
         Ok(env::join_paths(paths)?)
     }
 

@@ -250,6 +250,10 @@ pub(crate) fn option(id: &str) -> Option<Localized> {
             "Directory containing CIRNETLAB checkouts",
             "Thư mục chứa các checkout CIRNETLAB",
         ],
+        "auto" => [
+            "Review and provision the workspace through Toolchains",
+            "Xem trước và cấp phát workspace qua Toolchains",
+        ],
         "preview-id" => [
             "Reviewed Toolchains preview fingerprint",
             "Mã băm bản xem trước Toolchains đã rà soát",
