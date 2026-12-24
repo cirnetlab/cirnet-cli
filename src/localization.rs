@@ -242,6 +242,14 @@ pub(crate) fn option(id: &str) -> Option<Localized> {
             "Select existing testing tool storage",
             "Chọn kho công cụ kiểm thử hiện có",
         ],
+        "managed-root" => [
+            "Select retained managed tool storage",
+            "Chọn kho công cụ được quản lý đã giữ lại",
+        ],
+        "existing-root" => [
+            "Select retained legacy tool storage",
+            "Chọn kho công cụ cũ đã giữ lại",
+        ],
         "tier" => [
             "Filter tools by management tier",
             "Lọc công cụ theo nhóm quản lý",

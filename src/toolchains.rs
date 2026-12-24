@@ -68,6 +68,20 @@ pub(crate) fn command() -> clap::Command {
                 .conflicts_with("repository"),
         ),
         Cli::new("workspace")
+            .args(
+                [
+                    "testing-root",
+                    "development-root",
+                    "managed-root",
+                    "existing-root",
+                ]
+                .map(|id| {
+                    Arg::new(id)
+                        .long(id)
+                        .value_parser(value_parser!(PathBuf))
+                        .requires("auto")
+                }),
+            )
             .arg(
                 Arg::new("workspace-root")
                     .long("workspace-root")
@@ -421,12 +435,22 @@ fn workspace_setup(opts: &ArgMatches) -> Result<Value> {
 
 fn workspace_auto(opts: &ArgMatches) -> Result<ExitStatus> {
     let mut command = Command::new(executable()?);
-    command.arg("workspace-setup");
+    command.args(["workspace-setup", "--configure"]);
     if let Some(root) = opts.get_one::<PathBuf>("workspace-root") {
         command.arg("--workspace-root").arg(root.canonicalize()?);
     }
     for path in opts.get_many::<PathBuf>("repository").into_iter().flatten() {
         command.arg("--repository").arg(path);
+    }
+    for id in [
+        "testing-root",
+        "development-root",
+        "managed-root",
+        "existing-root",
+    ] {
+        if let Some(path) = opts.get_one::<PathBuf>(id) {
+            command.arg(format!("--{id}")).arg(path);
+        }
     }
     if let Some(fingerprint) = opts.get_one::<String>("preview-id") {
         command.arg("--preview-id").arg(fingerprint);

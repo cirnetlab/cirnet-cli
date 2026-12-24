@@ -4,6 +4,8 @@
 
 ## Unreleased
 
+- Route workspace storage recovery and explicit tier overrides through the same automatic Toolchains command as bootstrap.
+
 - Locate saved or adjacent workspaces and delegate reviewed automatic setup to the platform's Toolchains client.
 
 - Submit reviewed workspaces through the Toolchains service, page previews, and reconnect to their jobs by fingerprint.
