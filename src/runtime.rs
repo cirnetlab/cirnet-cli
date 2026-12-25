@@ -19,11 +19,16 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::{
-    build::{self, Candidate, sha},
+    build::sha,
     environment::{Profile, State, write_json},
-    localization::{self, MISSING_INVENTORY, message},
+    localization::{self, message},
     process::{capture, powershell, run, sanitize_console_output},
-    workspace::{Repo, Workspace},
+    workspace::Workspace,
+};
+#[cfg(windows)]
+use crate::{
+    build::{self, Candidate},
+    workspace::Repo,
 };
 pub(crate) use ownership::Process;
 
@@ -504,12 +509,13 @@ fn probe_with(
     Ok(status)
 }
 
+#[cfg(windows)]
 fn runtime_identity(candidate: &Candidate) -> Result<(String, String, String)> {
     let manifest: Value =
         serde_json::from_slice(&fs::read(candidate.directory.join("native-manifest.json"))?)?;
     let files = manifest["files"]
         .as_array()
-        .context(message(MISSING_INVENTORY))?;
+        .context(message(localization::MISSING_INVENTORY))?;
     let digest = |path: &str| {
         files
             .iter()

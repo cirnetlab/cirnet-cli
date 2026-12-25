@@ -4,6 +4,12 @@
 
 `cnl` builds and operates the Windows x64 development stack. Remote owns the exact system selection, manifests, and the native service shutdown sequence. The CLI uses the existing Interface and exposes the [CIRNETLAB target architecture](https://github.com/cirnetlab/cirnet-rules/blob/master/docs/tai-lieu-kien-tuc-he-thong/cirnetlab-architecture-en.md).
 
+## Native CLI and managed tools
+
+Build the CLI with `cargo build --locked --release` on Windows x64, Ubuntu 26.04 LTS x64, or native macOS ARM64. Run `cnl tools workspace` or `cnl tools exec` after bootstrapping Toolchains for the same platform. On macOS, the CLI discovers the installed client in `~/Library/Application Support/CIRNETLAB/Toolchains/macos-arm64` unless you set `CIRNET_TOOLCHAINS_ROOT` or `CIRNET_TOOLCHAINS_EXE`.
+
+The macOS doctor checks for Apple Clang via Xcode or Xcode Command Line Tools. Use Bash or an installed PowerShell on macOS. WSL, CMD and the full system launcher require Windows. The CLI runs native checks for each target. Toolchains CI owns end-to-end integration with the pinned CLI revision.
+
 ## Build and run
 
 Place the [seven source checkouts](../../README.md#3-prepare-the-source-code) next to one another. Use Windows x64, PowerShell 7.4+, the Visual Studio 2022 x64 C++ tools and Windows SDK, CMake, Git, Rust 1.99.1, and Node 26 with npm. From the CLI checkout, build with Cargo and read the executable path from its output. This honors Cargo's target-directory configuration. Add `--release` to the same command for an optimized build.

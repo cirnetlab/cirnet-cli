@@ -583,6 +583,7 @@ pub(crate) const CANCELLED: Localized = ["CANCELLED", "ĐÃ HỦY"];
 pub(crate) const EXIT: Localized = ["Exit", "Mã thoát"];
 pub(crate) const DURATION: Localized = ["Duration", "Thời gian"];
 pub(crate) const LOG_REDACTED: &str = "[redacted]";
+#[cfg(windows)]
 pub(crate) const MISSING_INVENTORY: Localized = [
     "Missing candidate inventory",
     "Thiếu danh mục artifact của ứng viên",
@@ -612,14 +613,23 @@ messages! {
     RECEIPT_SESSION => "Candidate receipt must pin a build in its own output session", "Receipt phải tham chiếu bản dựng trong chính phiên xuất artifact của ứng viên";
     RECEIPT_DIGEST => "Candidate receipt digest differs from the recorded selection", "Mã băm receipt của ứng viên khác lựa chọn đã lưu";
     ASSEMBLY_RECEIPT_COUNT => "Remote did not return exactly one verified assembly receipt", "Remote phải trả về đúng một receipt lắp ráp đã kiểm chứng";
+    #[cfg(windows)]
     CANDIDATE_INPUT_MISSING => "Missing candidate input", "Thiếu đầu vào của ứng viên";
+    #[cfg(windows)]
     CANDIDATE_INPUT_MISMATCH => "External input differs from the selected candidate artifact", "Đầu vào bên ngoài khác artifact của ứng viên đã chọn";
+    #[cfg(windows)]
     INTERFACE_SELECTION_MISSING => "Interface .artifacts has no selection receipt. Move or inspect it before refreshing dependencies", "Thư mục .artifacts của Interface thiếu receipt lựa chọn. Hãy di chuyển hoặc kiểm tra trước khi làm mới phụ thuộc";
+    #[cfg(windows)]
     INTERFACE_CACHE_UNOWNED => "Refusing to move an unowned Interface cache", "Từ chối di chuyển cache Interface chưa xác minh được quyền quản lý";
+    #[cfg(windows)]
     INTERFACE_CACHED_ARTIFACT_MISSING => "Missing cached artifact path", "Thiếu đường dẫn artifact đã lưu trong cache";
+    #[cfg(windows)]
     INTERFACE_CACHED_ARTIFACT_MISMATCH => "Cached artifact differs from the recorded selection. Inspect", "Artifact trong cache khác lựa chọn đã lưu. Hãy kiểm tra";
+    #[cfg(windows)]
     INTERFACE_CACHE_UNKNOWN_FILES => "Interface cache contains unrecognized files. Inspect", "Cache Interface chứa tệp chưa nhận diện. Hãy kiểm tra";
+    #[cfg(windows)]
     INTERFACE_RUNTIME_DIRECTORY => "Interface .runtime directory must be an ordinary directory", "Thư mục .runtime của Interface phải là thư mục thông thường";
+    #[cfg(windows)]
     INTERFACE_INPUTS_PRESERVED => "Preserved previous Interface inputs at", "Đã lưu các đầu vào Interface trước đó tại";
     VERIFY_RUNNER_MISSING => "The selected candidate has no staged native smoke runner", "Ứng viên đã chọn thiếu trình chạy kiểm thử nhanh native";
     NHSPICE_DIGEST_FORMAT => "Enter a SHA-256 with 64 lowercase hexadecimal characters", "Nhập SHA-256 gồm 64 ký tự hệ thập lục phân viết thường";
@@ -659,11 +669,17 @@ messages! {
     RUNTIME_ALREADY_OWNED => "This profile already owns a running process. Inspect cnl status before starting again.", "Hồ sơ này đang quản lý một tiến trình. Xem cnl status trước khi khởi động lại.";
     RUNTIME_EXITED_UNCONFIRMED => "The previous instance exited without a confirmed cnl stop. Inspect", "Phiên trước đã thoát trước khi xác nhận cnl stop. Hãy kiểm tra";
     RUNTIME_EXITED_GUIDANCE => "Inspect cnl status and cnl logs --service native for this profile. If shutdown was interrupted, restart Windows and retry cnl stop --desktop interface. Keep the runtime records for diagnosis if Stop still reports an error.", "Xem cnl status và cnl logs --service native của hồ sơ này. Nếu quá trình dừng bị gián đoạn, hãy khởi động lại Windows rồi thử lại cnl stop --desktop interface. Giữ hồ sơ runtime để chẩn đoán nếu Stop vẫn báo lỗi.";
+    #[cfg(windows)]
     SQLITE_MISSING => "No initialized SQLite database in", "Chưa có cơ sở dữ liệu SQLite đã khởi tạo trong";
+    #[cfg(windows)]
     SQLITE_INITIALIZE => "Use --initialize-db to create a fresh database", "Dùng --initialize-db để tạo cơ sở dữ liệu mới";
+    #[cfg(windows)]
     NATIVE_READINESS_FAILED => "Native application failed HTTP, WebSocket, Interface or Hardware RPC readiness", "Ứng dụng native chưa sẵn sàng ở HTTP, WebSocket, Interface hoặc Hardware RPC";
+    #[cfg(windows)]
     VITE_READINESS_FAILED => "Vite frontend, proxied API or proxied WebSocket is unhealthy", "Giao diện Vite, API qua proxy hoặc WebSocket qua proxy gặp lỗi";
+    #[cfg(windows)]
     RUNTIME_START_FAILED => "Startup failed. See", "Khởi động thất bại. Xem";
+    #[cfg(windows)]
     BROWSER_OPEN_GUIDANCE => "Open in your browser", "Mở bằng trình duyệt";
     VITE_CLEANUP_MISSING => "Vite exited without a cleanup receipt", "Vite đã thoát khi chưa có biên nhận dọn dẹp";
     VITE_CLEANUP => "Vite cleanup", "Dọn dẹp Vite";
@@ -676,10 +692,15 @@ messages! {
     LAUNCHER_ID_MISSING => "Missing launcher run identity", "Thiếu định danh phiên launcher";
     LAUNCHER_ID_INVALID => "Invalid launcher run identity", "Định danh phiên launcher không hợp lệ";
     REMOTE_EXECUTABLE_CHANGED => "The selected Remote executable changed since startup", "Executable Remote đã thay đổi kể từ khi khởi động";
+    #[cfg(windows)]
     CANDIDATE_VERIFIED_FILE_MISSING => "Candidate is missing the verified file", "Ứng viên thiếu tệp đã kiểm chứng";
+    #[cfg(windows)]
     INTERFACE_FINGERPRINT_MISSING => "Candidate has no Interface source fingerprint", "Ứng viên thiếu mã nhận dạng mã nguồn Interface";
+    #[cfg(windows)]
     SERVICE_EXITED => "Service exited with", "Dịch vụ đã thoát với";
+    #[cfg(windows)]
     READINESS_BEFORE => "before reporting readiness in", "trước khi báo sẵn sàng trong";
+    #[cfg(windows)]
     READY_TIMEOUT => "Timed out waiting for readiness in", "Hết thời gian chờ báo sẵn sàng trong";
     OWNED_PROCESS => "Owned process", "Tiến trình do CLI quản lý";
     SHUTDOWN_UNCONFIRMED => "shutdown could not be confirmed", "không xác nhận được việc dừng";
@@ -687,6 +708,7 @@ messages! {
     LOGS_SESSION_OUTSIDE_PROFILE => "Runtime log session is outside the selected profile", "Thư mục nhật ký runtime nằm ngoài hồ sơ đã chọn";
     LOG_MISSING => "Missing runtime log", "Thiếu nhật ký runtime";
     LOG_INVALID => "Expected an ordinary runtime log inside the selected profile", "Nhật ký runtime phải là tệp thường trong hồ sơ đã chọn";
+    #[cfg(windows)]
     PROCESS_GONE_BEFORE_IDENTITY => "Owned process exited before identity could be recorded", "Tiến trình do CLI quản lý đã thoát trước khi ghi nhận định danh";
     #[cfg(windows)]
     PROCESS_INSPECT_FAILED => "Cannot inspect process", "Không thể kiểm tra tiến trình";

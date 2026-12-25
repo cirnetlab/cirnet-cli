@@ -465,7 +465,11 @@ fn installed_client_root() -> Option<PathBuf> {
     #[cfg(windows)]
     return env::var_os("LOCALAPPDATA")
         .map(|path| PathBuf::from(path).join("CIRNETLAB/Toolchains"));
-    #[cfg(not(windows))]
+    #[cfg(target_os = "macos")]
+    return env::var_os("HOME").map(|path| {
+        PathBuf::from(path).join("Library/Application Support/CIRNETLAB/Toolchains/macos-arm64")
+    });
+    #[cfg(not(any(windows, target_os = "macos")))]
     env::var_os("XDG_DATA_HOME")
         .map(PathBuf::from)
         .filter(|path| path.is_absolute())
@@ -646,8 +650,10 @@ impl Environment {
         {
             paths.extend([root.join("System32"), root]);
         }
-        #[cfg(target_os = "linux")]
+        #[cfg(unix)]
         paths.extend([PathBuf::from("/usr/bin"), PathBuf::from("/bin")]);
+        #[cfg(target_os = "macos")]
+        paths.extend([PathBuf::from("/usr/sbin"), PathBuf::from("/sbin")]);
         Ok(env::join_paths(paths)?)
     }
 
@@ -674,7 +680,10 @@ impl Environment {
             command.args(["-I", "-m", "pip"]);
             return Ok(command);
         }
-        if requested == "npm.cmd" || matches!(requested, "eslint" | "playwright" | "vitest") {
+        if matches!(
+            requested,
+            "npm" | "npm.cmd" | "eslint" | "playwright" | "vitest"
+        ) {
             let tool = self.tool(requested)?;
             let entry = match requested {
                 "eslint" => "eslint.js",

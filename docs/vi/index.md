@@ -4,6 +4,12 @@
 
 `cnl` build và vận hành hệ thống phát triển Windows x64. Remote quản lý bộ đầu vào chính xác, manifest và trình tự dừng các dịch vụ native. CLI dùng Interface hiện có và tuân theo [kiến trúc mục tiêu CIRNETLAB](https://github.com/cirnetlab/cirnet-rules/blob/master/docs/tai-lieu-kien-tuc-he-thong/cirnetlab-architecture-vi.md).
 
+## CLI native và công cụ được quản lý
+
+Build CLI bằng `cargo build --locked --release` trên Windows x64, Ubuntu 26.04 LTS x64 hoặc macOS ARM64 native. Chạy `cnl tools workspace` hoặc `cnl tools exec` sau khi khởi tạo Toolchains cho cùng nền tảng. Trên macOS, CLI tìm client tại `~/Library/Application Support/CIRNETLAB/Toolchains/macos-arm64`, trừ khi đã đặt `CIRNET_TOOLCHAINS_ROOT` hoặc `CIRNET_TOOLCHAINS_EXE`.
+
+Lệnh doctor trên macOS kiểm tra Apple Clang qua Xcode hoặc Xcode Command Line Tools. Dùng Bash hoặc bản PowerShell đã cài trên macOS. WSL, CMD và trình khởi chạy toàn bộ hệ thống yêu cầu Windows. CI của CLI chạy kiểm tra native theo nền tảng. CI của Toolchains chạy tích hợp đầu cuối với revision CLI đã ghim.
+
 ## Build và chạy
 
 Đặt [bảy checkout mã nguồn](../../README.md#3-prepare-the-source-code) cạnh nhau. Dùng Windows x64, PowerShell 7.4+, công cụ Visual Studio 2022 C++ x64 và Windows SDK, CMake, Git, Rust 1.99.1 và Node 26 có npm. Trong checkout CLI, build bằng Cargo và đọc đường dẫn executable từ đầu ra của Cargo. Cách này dùng đúng thư mục đích đã cấu hình. Thêm `--release` vào cùng lệnh để build bản tối ưu hóa.

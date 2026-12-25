@@ -194,19 +194,20 @@ pub fn run(command: &mut Command) -> Result<()> {
 }
 
 pub fn powershell() -> Command {
-    powershell_with(std::ffi::OsStr::new("pwsh.exe"))
+    powershell_with(std::ffi::OsStr::new(if cfg!(windows) {
+        "pwsh.exe"
+    } else {
+        "pwsh"
+    }))
 }
 
 pub(crate) fn powershell_with(executable: &std::ffi::OsStr) -> Command {
     let mut command = Command::new(executable);
-    command.args([
-        "-NoLogo",
-        "-NoProfile",
-        "-NonInteractive",
-        "-ExecutionPolicy",
-        "Bypass",
-        "-File",
-    ]);
+    command.args(["-NoLogo", "-NoProfile", "-NonInteractive"]);
+    if cfg!(windows) {
+        command.args(["-ExecutionPolicy", "Bypass"]);
+    }
+    command.arg("-File");
     command
 }
 
@@ -348,6 +349,7 @@ impl ProcessJob {
     }
 }
 
+#[cfg(windows)]
 pub fn isolate_stdio() -> Result<()> {
     #[cfg(windows)]
     {

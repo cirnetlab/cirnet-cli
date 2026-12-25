@@ -2,7 +2,9 @@ use crate::localization::{self, message};
 
 use std::{fs::File, path::Path};
 
-use anyhow::{Context, Result};
+#[cfg(windows)]
+use anyhow::Context;
+use anyhow::Result;
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Debug, Serialize, Deserialize)]

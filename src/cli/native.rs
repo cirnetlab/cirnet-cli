@@ -316,6 +316,7 @@ pub(crate) fn shell_label(selector: &str, vi: bool) -> String {
         "powershell" => "PowerShell 7".into(),
         "cmd" => "CMD".into(),
         "bash" if cfg!(target_os = "linux") => "Linux Bash".into(),
+        "bash" if cfg!(target_os = "macos") => "macOS Bash".into(),
         "bash" => "Bash".into(),
         "git-bash" => "Git Bash".into(),
         "wsl" => text(["WSL Bash (default)", "WSL Bash (mặc định)"], vi).into(),
@@ -583,6 +584,7 @@ fn executable(path: &Path) -> bool {
     metadata.is_file()
 }
 
+#[cfg(windows)]
 pub(crate) fn wsl_distributions() -> Vec<String> {
     windows_program("wsl.exe").map_or_else(Vec::new, |program| installed_distributions(&program))
 }

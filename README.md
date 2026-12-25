@@ -2,7 +2,7 @@
 
 [English documentation](docs/en/index.md) · [Tài liệu tiếng Việt](docs/vi/index.md) · [Changelog](CHANGELOG.md)
 
-**CIRNETLAB CLI (`cnl`)** is a Rust tool for managing Git repositories, preparing the environment, building and running the CIRNETLAB system on Windows x64.
+**CIRNETLAB CLI (`cnl`)** manages Git repositories and local Toolchains environments on Windows x64, Ubuntu 26.04 LTS x64, and macOS ARM64. The complete CIRNETLAB system launcher requires Windows x64.
 
 <p align="center">
   <img src="assets/menu_interface.png" alt="CIRNETLAB CLI" width="750" />

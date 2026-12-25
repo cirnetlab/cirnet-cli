@@ -13,7 +13,7 @@ use sha2::{Digest, Sha256};
 
 use crate::{
     environment::{State, write_json},
-    localization::{self, MISSING_INVENTORY, message},
+    localization::{self, message},
     process::{capture, isolate_git, powershell, run},
     workspace::{Repo, Workspace, canonical},
 };
@@ -552,7 +552,7 @@ fn trusted_web_inputs(candidate: &Candidate, inputs: &Path) -> Result<Value> {
         let declared = &selected[role];
         let records = manifest["files"]
             .as_array()
-            .context(message(MISSING_INVENTORY))?;
+            .context(message(localization::MISSING_INVENTORY))?;
         let expected = records
             .iter()
             .find(|record| {

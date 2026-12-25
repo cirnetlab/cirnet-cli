@@ -1,0 +1,77 @@
+name: Native CLI
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+concurrency:
+  group: cli-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+jobs:
+  cli:
+    name: CLI ${{ matrix.target }}
+    runs-on: ${{ matrix.image }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - image: windows-2025
+            target: x86_64-pc-windows-msvc
+          - image: ubuntu-26.04
+            target: x86_64-unknown-linux-gnu
+          - image: macos-26
+            target: aarch64-apple-darwin
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      CLI_TARGET: ${{ matrix.target }}
+      CARGO_INCREMENTAL: '0'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Verify native runner and Rust toolchain
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $cpu = if ($IsMacOS) { 'Arm64' } else { 'X64' }
+          if ([Runtime.InteropServices.RuntimeInformation]::OSArchitecture -ne $cpu -or
+              [Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture -ne $cpu) {
+            throw "Expected a native $cpu host and shell."
+          }
+          if ($IsLinux) {
+            $os = Get-Content /etc/os-release
+            if ($os -notcontains 'ID=ubuntu' -or $os -notcontains 'VERSION_ID="26.04"' -or (& id -u) -eq '0') {
+              throw 'Ubuntu 26.04 LTS x64 requires a non-root runner.'
+            }
+          }
+          if ($IsMacOS -and ((& uname -m) -ne 'arm64' -or (& id -u) -eq '0')) {
+            throw 'macOS verification requires native ARM64 and a non-root runner.'
+          }
+          $pin = [regex]::Match((Get-Content rust-toolchain.toml -Raw), '(?m)^channel = "([0-9.]+)"\r?$').Groups[1].Value
+          if (!$pin) { throw 'An exact Rust toolchain pin is required.' }
+          rustup toolchain install "$pin-$env:CLI_TARGET" --profile minimal --component rustfmt,clippy
+          $rust = rustc -vV
+          if ($rust -cnotcontains "host: $env:CLI_TARGET" -or $rust -cnotcontains "release: $pin") {
+            throw 'Unexpected Rust target or version.'
+          }
+          "CARGO_TARGET_DIR=$(Join-Path $env:RUNNER_TEMP 'cnl-target')" | Add-Content $env:GITHUB_ENV
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+          key: cli-${{ matrix.target }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
+      - name: Check, test and build cnl
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          cargo fetch --locked --target $env:CLI_TARGET
+          cargo fmt --all --check
+          cargo clippy --locked --offline --all-targets -- -D warnings
+          cargo test --locked --offline
+          cargo build --locked --offline --release
+          $name = if ($IsWindows) { 'cnl.exe' } else { 'cnl' }
+          & (Join-Path $env:CARGO_TARGET_DIR "release/$name") --help

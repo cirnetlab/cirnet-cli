@@ -376,7 +376,11 @@ fn usable_dependencies(directory: &Path, stamp: &Stamp) -> Result<bool> {
     }
     let files = [
         "vite/dist/node/index.js",
-        ".bin/vite.cmd",
+        if cfg!(windows) {
+            ".bin/vite.cmd"
+        } else {
+            ".bin/vite"
+        },
         "esbuild/lib/main.js",
         "rollup/dist/native.js",
         "@cirnet/contracts/package.json",
@@ -388,14 +392,18 @@ fn usable_dependencies(directory: &Path, stamp: &Stamp) -> Result<bool> {
         "x86" => "ia32",
         _ => return Ok(false),
     };
+    let (node_platform, esbuild, rollup) = match std::env::consts::OS {
+        "windows" => ("win32", "esbuild.exe", format!("win32-{arch}-msvc")),
+        "linux" => ("linux", "bin/esbuild", format!("linux-{arch}-gnu")),
+        "macos" => ("darwin", "bin/esbuild", format!("darwin-{arch}")),
+        _ => return Ok(false),
+    };
     Ok(files.iter().all(|name| directory.join(name).is_file())
         && directory
-            .join(format!("@esbuild/win32-{arch}/esbuild.exe"))
+            .join(format!("@esbuild/{node_platform}-{arch}/{esbuild}"))
             .is_file()
         && directory
-            .join(format!(
-                "@rollup/rollup-win32-{arch}-msvc/rollup.win32-{arch}-msvc.node"
-            ))
+            .join(format!("@rollup/rollup-{rollup}/rollup.{rollup}.node"))
             .is_file())
 }
 

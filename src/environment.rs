@@ -186,8 +186,18 @@ pub fn doctor(workspace: &Workspace) -> Value {
         ("cargo", "cargo", "--version", "cargo 1.99.1 "),
         ("cmake", "cmake", "--version", "cmake version "),
         ("node", "node", "--version", "v26."),
-        ("npm", "npm.cmd", "--version", ""),
-        ("powershell", "pwsh.exe", "--version", "PowerShell "),
+        (
+            "npm",
+            if cfg!(windows) { "npm.cmd" } else { "npm" },
+            "--version",
+            "",
+        ),
+        (
+            "powershell",
+            if cfg!(windows) { "pwsh.exe" } else { "pwsh" },
+            "--version",
+            "PowerShell ",
+        ),
     ];
     let mut checks = tools
         .into_iter()
@@ -222,12 +232,30 @@ pub fn doctor(workspace: &Workspace) -> Value {
             }
         })
         .collect::<Vec<_>>();
-    let msvc = vswhere().and_then(|exe| capture(Command::new(exe).args(VS_ARGS)));
-    checks.push(match msvc {
+    if cfg!(windows) {
+        let msvc = vswhere().and_then(|exe| capture(Command::new(exe).args(VS_ARGS)));
+        checks.push(match msvc {
         Ok(path) if !path.is_empty() => json!({"tool":"msvc","ok":true,"path":path}),
         _ => json!({"tool":"msvc","ok":false,"detail":localization::report_message(localization::DOCTOR_MSVC)}),
     });
-    let platform = cfg!(all(windows, target_arch = "x86_64"));
+    }
+    if cfg!(target_os = "macos") {
+        let selected = capture(Command::new("/usr/bin/xcrun").args(["--find", "clang"]))
+            .and_then(|path| capture(Command::new(path.trim()).arg("--version")));
+        checks.push(match selected {
+            Ok(version) => json!({"tool":"apple-clang","ok":version.starts_with("Apple clang version "), "version":version}),
+            Err(error) => json!({"tool":"apple-clang","ok":false,"detail":localization::report_diagnostic(&error)}),
+        });
+    }
+    let platform = cfg!(any(
+        all(windows, target_arch = "x86_64", target_env = "msvc"),
+        all(
+            target_os = "linux",
+            target_arch = "x86_64",
+            target_env = "gnu"
+        ),
+        all(target_os = "macos", target_arch = "aarch64")
+    ));
     json!({"supportedPlatform":platform,"os":env::consts::OS,"architecture":env::consts::ARCH,
         "ok": platform && checks.iter().all(|item| item["ok"] == true), "tools":checks})
 }
