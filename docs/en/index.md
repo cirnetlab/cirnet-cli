@@ -6,6 +6,8 @@
 
 ## Native CLI and managed tools
 
+On macOS, local completion recognizes the system aliases `/var` and `/tmp` only when they point to their expected directories under `/private`. It still rejects redirected checkout entries. The first Git completion query can take longer while Apple selects the developer tools.
+
 Build the CLI with `cargo build --locked --release` on Windows x64, Ubuntu 26.04 LTS x64, or native macOS ARM64. Run `cnl tools workspace` or `cnl tools exec` after bootstrapping Toolchains for the same platform. On macOS, the CLI discovers the installed client in `~/Library/Application Support/CIRNETLAB/Toolchains/macos-arm64` unless you set `CIRNET_TOOLCHAINS_ROOT` or `CIRNET_TOOLCHAINS_EXE`.
 
 The macOS doctor checks for Apple Clang via Xcode or Xcode Command Line Tools. Use Bash or an installed PowerShell on macOS. WSL, CMD and the full system launcher require Windows. The CLI runs native checks for each target. Toolchains CI owns end-to-end integration with the pinned CLI revision.

@@ -9,6 +9,12 @@ use std::{
 };
 
 const METADATA_TIMEOUT: Duration = Duration::from_secs(2);
+// On Darwin /usr/bin/git first resolves the active Xcode developer tools.
+const GIT_TIMEOUT: Duration = if cfg!(target_os = "macos") {
+    Duration::from_secs(8)
+} else {
+    METADATA_TIMEOUT
+};
 // The probe starts PowerShell and imports its built-in modules. Cold starts
 // and the shared metadata queue can exhaust the shorter native-tool deadline.
 const POWERSHELL_TIMEOUT: Duration = Duration::from_secs(12);
@@ -193,7 +199,7 @@ fn git_query(args: &[&str], cwd: Option<&Path>) -> Option<String> {
         command.env("GIT_DIR", cwd.join(".git"));
         command.env("GIT_WORK_TREE", cwd);
     }
-    output(&mut command, METADATA_TIMEOUT)
+    output(&mut command, GIT_TIMEOUT)
 }
 
 struct ScratchGit(PathBuf);

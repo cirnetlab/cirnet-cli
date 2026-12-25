@@ -6,6 +6,8 @@
 
 ## CLI native và công cụ được quản lý
 
+Trên macOS, tính năng gợi ý cục bộ chỉ chấp nhận hai liên kết hệ thống `/var` và `/tmp` khi chúng trỏ đúng thư mục tương ứng trong `/private`. Tính năng này vẫn từ chối các mục chuyển hướng trong checkout. Truy vấn gợi ý Git đầu tiên có thể mất thêm thời gian khi Apple chọn bộ công cụ phát triển.
+
 Build CLI bằng `cargo build --locked --release` trên Windows x64, Ubuntu 26.04 LTS x64 hoặc macOS ARM64 native. Chạy `cnl tools workspace` hoặc `cnl tools exec` sau khi khởi tạo Toolchains cho cùng nền tảng. Trên macOS, CLI tìm client tại `~/Library/Application Support/CIRNETLAB/Toolchains/macos-arm64`, trừ khi đã đặt `CIRNET_TOOLCHAINS_ROOT` hoặc `CIRNET_TOOLCHAINS_EXE`.
 
 Lệnh doctor trên macOS kiểm tra Apple Clang qua Xcode hoặc Xcode Command Line Tools. Dùng Bash hoặc bản PowerShell đã cài trên macOS. WSL, CMD và trình khởi chạy toàn bộ hệ thống yêu cầu Windows. CI của CLI chạy kiểm tra native theo nền tảng. CI của Toolchains chạy tích hợp đầu cuối với revision CLI đã ghim.

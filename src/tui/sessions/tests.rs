@@ -125,9 +125,10 @@ fn bash_pty_completes_a_spaced_filename_with_readline() {
     let cwd = fs::canonicalize(repos.0.join("fixture-one")).unwrap();
     fs::write(cwd.join("completion-fixture example.txt"), "cnl").unwrap();
     let session = Session::start("fixture", &cwd, Some(shell), pty_size((140, 24)), false).unwrap();
-    assert!(session.send(b"printf 'CNL_HISTORY=<%s>\n' \"${HISTFILE-unset}\"\r".to_vec()));
+    assert!(session.send(b"printf 'CNL_HISTORY=<%s>\\n' \"${HISTFILE-unset}\"\r".to_vec()));
     output_contains(&session, "CNL_HISTORY=<unset>");
-    assert!(session.send(b"printf 'CNL_TAB_RESULT=<%s>\n' completion-fixt".to_vec()));
+    // Let printf expand the newline so Bash 3.2 stays at the primary prompt.
+    assert!(session.send(b"printf 'CNL_TAB_RESULT=<%s>\\n' completion-fixt".to_vec()));
     assert!(session.key(KeyEvent::new(KeyCode::Tab, KeyModifiers::NONE)));
     assert!(session.key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)));
     output_contains(&session, "CNL_TAB_RESULT=<completion-fixture example.txt>");

@@ -4,6 +4,7 @@
 
 ## Unreleased
 
+- Recognize Darwin system temporary paths in local completion, bound Apple Git startup separately and exercise Bash completion at the primary prompt.
 - Add native CLI checks for Windows x64, Ubuntu 26.04 LTS x64 and macOS ARM64, with macOS Toolchains discovery, managed execution and Apple Clang diagnostics.
 
 - Route workspace storage recovery and explicit tier overrides through the same automatic Toolchains command as bootstrap.

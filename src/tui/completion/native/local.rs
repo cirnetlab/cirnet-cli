@@ -356,6 +356,11 @@ fn local_metadata(path: &Path) -> Option<fs::Metadata> {
             return None;
         }
         if component == Component::ParentDir {
+            #[cfg(target_os = "macos")]
+            if matches!(checked.to_str(), Some("/var" | "/tmp")) {
+                // The physical parent of these aliases is /private, not /.
+                return None;
+            }
             checked.pop();
         } else {
             checked.push(component);
@@ -367,6 +372,22 @@ fn local_metadata(path: &Path) -> Option<fs::Metadata> {
             return None;
         }
         let metadata = fs::symlink_metadata(&checked).ok()?;
+        #[cfg(target_os = "macos")]
+        let metadata = if metadata.is_symlink() {
+            // Darwin exposes the system temporary directory through /var or /tmp.
+            // Validate the exact system mapping and keep checking every descendant.
+            let target = match checked.to_str()? {
+                "/var" => Path::new("/private/var"),
+                "/tmp" => Path::new("/private/tmp"),
+                _ => return None,
+            };
+            if Path::new("/").join(fs::read_link(&checked).ok()?) != target {
+                return None;
+            }
+            local_metadata(target)?
+        } else {
+            metadata
+        };
         if redirected(&metadata) {
             return None;
         }
@@ -567,6 +588,23 @@ mod tests {
         assert!(!cache.metadata_ready());
         assert!(cache.metadata_pending());
         assert!(cache.pending.contains(&current));
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn system_temp_aliases_do_not_authorize_other_redirects() {
+        for alias in ["/var", "/tmp"] {
+            assert!(local_metadata(Path::new(alias)).unwrap().is_dir());
+        }
+        let dir = std::env::temp_dir().join(format!("cnl-link-test-{}", std::process::id()));
+        fs::create_dir(&dir).unwrap();
+        let link = dir.join("redirect");
+        std::os::unix::fs::symlink("/private/var", &link).unwrap();
+        assert!(local_metadata(&dir).is_some());
+        assert!(local_metadata(&link).is_none());
+        assert!(local_metadata(&link.join("tmp")).is_none());
+        fs::remove_file(link).unwrap();
+        fs::remove_dir(dir).unwrap();
     }
 
     #[test]
