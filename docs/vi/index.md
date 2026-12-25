@@ -6,6 +6,8 @@
 
 ## CLI native và công cụ được quản lý
 
+Nếu GitHub xác nhận không có runner `macos-26` ARM64 nhận job do thiếu công suất, một workflow riêng có thể chạy lại đúng job đó. Giới hạn là ba lần chạy, tính cả lần chạy lại thủ công. Hệ thống không thử lại nếu đã có bước bắt đầu, kiểm thử lỗi, job khác lỗi hoặc thiếu bằng chứng về nguyên nhân hủy. Khi hết lượt, workflow báo `BLOCKED` và CI native vẫn thất bại.
+
 Trên macOS, tính năng gợi ý cục bộ chỉ chấp nhận hai liên kết hệ thống `/var` và `/tmp` khi chúng trỏ đúng thư mục tương ứng trong `/private`. Tính năng này vẫn từ chối các mục chuyển hướng trong checkout. Truy vấn gợi ý Git đầu tiên có thể mất thêm thời gian khi Apple chọn bộ công cụ phát triển.
 
 Build CLI bằng `cargo build --locked --release` trên Windows x64, Ubuntu 26.04 LTS x64 hoặc macOS ARM64 native. Chạy `cnl tools workspace` hoặc `cnl tools exec` sau khi khởi tạo Toolchains cho cùng nền tảng. Trên macOS, CLI tìm client tại `~/Library/Application Support/CIRNETLAB/Toolchains/macos-arm64`, trừ khi đã đặt `CIRNET_TOOLCHAINS_ROOT` hoặc `CIRNET_TOOLCHAINS_EXE`.

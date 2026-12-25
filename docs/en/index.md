@@ -6,6 +6,8 @@
 
 ## Native CLI and managed tools
 
+If GitHub confirms that no hosted `macos-26` ARM64 runner acquired the job due to capacity, a separate workflow can retry just that job. The limit is three attempts total, including manual attempts. A started step, a failed test, another failing job or a cancellation without capacity evidence prevents retry. Exhaustion reports `BLOCKED` and leaves native CI failed.
+
 On macOS, local completion recognizes the system aliases `/var` and `/tmp` only when they point to their expected directories under `/private`. It still rejects redirected checkout entries. The first Git completion query can take longer while Apple selects the developer tools.
 
 Build the CLI with `cargo build --locked --release` on Windows x64, Ubuntu 26.04 LTS x64, or native macOS ARM64. Run `cnl tools workspace` or `cnl tools exec` after bootstrapping Toolchains for the same platform. On macOS, the CLI discovers the installed client in `~/Library/Application Support/CIRNETLAB/Toolchains/macos-arm64` unless you set `CIRNET_TOOLCHAINS_ROOT` or `CIRNET_TOOLCHAINS_EXE`.
